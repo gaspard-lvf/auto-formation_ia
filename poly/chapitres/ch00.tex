@@ -301,39 +301,137 @@ loi de probabilité par l'application suivante.
   $q_\theta(\cdot \mid x_{<t}) = \softmax\bigl(z_\theta(x_{<t})\bigr)$.
 \end{definition}
 
-\begin{proposition}\label{prop:softmax}
-  L'application $\softmax : \R^k \to \Delta(\intervE{1}{k})$ vérifie
-  les propriétés suivantes.
+On note $\mathring{\Delta}_k = \{p \in \Delta(\intervE{1}{k}) : p_i > 0
+\text{ pour tout } i\}$ l'intérieur relatif du simplexe : les lois qui
+n'attribuent à aucun token une probabilité nulle.
+
+\begin{proposition}[propriétés de softmax]\label{prop:softmax}
+  On note $\mathbf{1} = (1, \dots, 1) \in \R^k$.
   \begin{enumerate}[(i)]
-    \item Elle est invariante par translation selon
-    $\mathbf{1} = (1, \dots, 1)$ :
-    $\softmax(z + c\mathbf{1}) = \softmax(z)$ pour tout $c \in \R$.
-    \item Son image est l'intérieur relatif du simplexe,
-    $\{p : p_i > 0 \text{ pour tout } i\}$.
-    \item Elle induit une bijection de l'hyperplan
-    $H = \{z : \sum_i z_i = 0\}$ sur cet intérieur relatif, de
-    réciproque $p \mapsto \log p - \bigl(\frac1k \sum_j \log p_j\bigr)\mathbf{1}$.
+    \item \emph{Seules les différences de logits comptent.} Pour
+    $z, z' \in \R^k$,
+    \[
+      \softmax(z') = \softmax(z) \iff z' - z \in \R\mathbf{1},
+    \]
+    c'est-à-dire si et seulement si $z'$ s'obtient en ajoutant une
+    même constante à toutes les coordonnées de $z$.
+    \item \emph{Image.} L'image de $\softmax$ est exactement
+    $\mathring{\Delta}_k$. Autrement dit, softmax ne produit jamais de
+    probabilité nulle, et toute loi sans probabilité nulle est
+    atteinte : $p = \softmax(\log p)$, où
+    $\log p = (\log p_1, \dots, \log p_k)$.
+    \item \emph{Logits centrés.} Soit $H = \{z \in \R^k : \sum_i z_i = 0\}$.
+    La restriction de $\softmax$ à $H$ est une bijection de $H$ sur
+    $\mathring{\Delta}_k$, de réciproque
+    \[
+      p \longmapsto \log p - \Bigl(\frac1k \sum_{j=1}^{k} \log p_j\Bigr)\mathbf{1}
+    \]
+    (on retire à $\log p$ la moyenne de ses coordonnées).
   \end{enumerate}
 \end{proposition}
 
 \begin{proof}
-  (i) Le facteur $e^{c}$ apparaît au numérateur et au dénominateur.
-  (ii) Les coordonnées sont strictement positives et de somme $1$,
-  donc l'image est contenue dans l'intérieur relatif. Réciproquement,
-  si $p_i > 0$ pour tout $i$, alors $z = (\log p_i)_i$ vérifie
-  $\softmax(z)_i = p_i / \sum_j p_j = p_i$.
-  (iii) Soit $p$ dans l'intérieur relatif. D'après (i) et (ii),
-  $\softmax(z) = p$ si et seulement si $z \in \log p + \R\mathbf{1}$.
-  Cette droite affine rencontre $H$ en exactement un point, celui qui
-  est indiqué dans l'énoncé.
+  Notons $S(z) = \sum_{j} e^{z_j}$, de sorte que
+  $\softmax(z)_i = e^{z_i}/S(z)$.
+
+  (i) Si $z' = z + c\mathbf{1}$, alors $e^{z'_i} = e^{c} e^{z_i}$ et
+  $S(z') = e^{c} S(z)$ : le facteur $e^{c}$ se simplifie. Réciproquement,
+  supposons $\softmax(z) = \softmax(z') = p$. En prenant le logarithme
+  de $p_i = e^{z_i}/S(z)$, on obtient $z_i = \log p_i + \log S(z)$, et de
+  même $z'_i = \log p_i + \log S(z')$. Donc
+  $z'_i - z_i = \log S(z') - \log S(z)$, quantité qui ne dépend pas de
+  $i$ : $z' - z \in \R\mathbf{1}$.
+
+  (ii) Les coordonnées de $\softmax(z)$ sont strictement positives et
+  de somme $1$ : l'image est contenue dans $\mathring{\Delta}_k$.
+  Réciproquement, si $p \in \mathring{\Delta}_k$, le vecteur $\log p$ est
+  bien défini et
+  $\softmax(\log p)_i = p_i / \sum_j p_j = p_i$, car $\sum_j p_j = 1$.
+
+  (iii) Soit $p \in \mathring{\Delta}_k$. D'après (ii) et (i),
+  l'ensemble des $z$ tels que $\softmax(z) = p$ est la droite affine
+  $\log p + \R\mathbf{1}$. Le point $\log p + c\mathbf{1}$ appartient à
+  $H$ si et seulement si $\sum_j \log p_j + kc = 0$, c'est-à-dire
+  $c = -\frac1k \sum_j \log p_j$. La droite coupe donc $H$ en un point
+  et un seul, ce qui prouve que la restriction à $H$ est bijective,
+  avec la réciproque annoncée.
 \end{proof}
 
-\begin{remarque}
-  Le point (ii) a une conséquence concrète : un modèle paramétré
-  n'attribue \emph{jamais} une probabilité exactement nulle à un
-  token. Tout est possible, seulement très improbable. Le point (i)
-  sert en pratique : on calcule $\softmax(z - \max_i z_i \mathbf{1})$
-  pour éviter les dépassements de capacité dans $e^{z_i}$.
+\begin{intuition}[la géométrie de softmax]
+  L'espace des logits se décompose en $\R^k = H \oplus \R\mathbf{1}$.
+  Softmax \enquote{écrase} la direction $\mathbf{1}$, qui ne porte
+  aucune information (point (i)). Elle envoie bijectivement
+  l'hyperplan $H$, de dimension $k-1$, sur le simplexe ouvert, de
+  dimension $k-1$ lui aussi (point (iii)). Une loi sur $k$ tokens a
+  donc $k - 1$ degrés de liberté, et non $k$ : la dernière probabilité
+  est imposée par la condition de somme $1$.
+
+  Le mot \enquote{relatif} vient de ce que le simplexe est contenu dans
+  l'hyperplan affine $\{p_1 + \dots + p_k = 1\}$. Dans $\R^k$, il est
+  d'intérieur vide, comme un triangle plat posé dans l'espace. Son
+  intérieur \emph{relatif}, pris dans cet hyperplan, est le triangle
+  privé de ses bords : les lois sans aucune coordonnée nulle.
+\end{intuition}
+
+\begin{exemple}[$k = 3$]
+  Prenons $p = (0{,}5;\ 0{,}3;\ 0{,}2)$. Le point (ii) donne un vecteur
+  de logits : $\log p \approx (-0{,}69;\ -1{,}20;\ -1{,}61)$. D'après
+  le point (i), $\log p + 10\cdot\mathbf{1} \approx (9{,}31;\ 8{,}80;\ 8{,}39)$
+  donne la même loi, comme tout autre vecteur de la droite
+  $\log p + \R\mathbf{1}$. La moyenne des coordonnées de $\log p$ vaut
+  environ $-1{,}17$. Les logits centrés du point (iii) sont donc
+  $z \approx (0{,}48;\ -0{,}04;\ -0{,}44)$, de somme nulle. On vérifie :
+  $e^{z} \approx (1{,}61;\ 0{,}97;\ 0{,}64)$, de somme $3{,}22$, et
+  $e^{z}/3{,}22 \approx (0{,}50;\ 0{,}30;\ 0{,}20)$.
+\end{exemple}
+
+\begin{exemple}[$k = 2$ : la sigmoïde]\label{ex:softmax-sigmoide}
+  Pour deux tokens, en divisant numérateur et dénominateur par
+  $e^{z_1}$, on obtient
+  \[
+    \softmax(z_1, z_2)
+    = \Bigl(\frac{1}{1 + e^{-(z_1 - z_2)}},\ \frac{1}{1 + e^{z_1 - z_2}}\Bigr)
+    = \bigl(\sigma(z_1 - z_2),\ 1 - \sigma(z_1 - z_2)\bigr),
+    \qquad \sigma(t) = \frac{1}{1 + e^{-t}}.
+  \]
+  Les trois points de la proposition se lisent directement sur cette
+  formule :
+  \begin{itemize}
+    \item (i) le résultat ne dépend que de la différence $z_1 - z_2$ ;
+    \item (ii) la première probabilité décrit $]0, 1[$ : $\sigma$ ne
+    prend jamais les valeurs $0$ et $1$, et en approche seulement
+    quand $z_1 - z_2 \to \mp\infty$ ;
+    \item (iii) sur la droite $H = \{(t, -t) : t \in \R\}$, l'application
+    devient $t \mapsto \sigma(2t)$, bijection de $\R$ sur $]0, 1[$, de
+    réciproque $p \mapsto \frac12 \log \frac{p}{1-p}$.
+  \end{itemize}
+  Softmax généralise donc la fonction sigmoïde $\sigma$, qui sera au
+  cœur de la régression logistique (chapitre~1).
+\end{exemple}
+
+\begin{remarque}[lire des logits]
+  Le point (i) se reformule ainsi : pour tous $i, j$,
+  \[
+    \frac{p_i}{p_j} = e^{z_i - z_j},
+    \qquad\text{soit}\qquad
+    \log p_i - \log p_j = z_i - z_j .
+  \]
+  La valeur d'un logit isolé n'a donc pas de sens, seules ses
+  différences avec les autres en ont. Augmenter $z_i$ d'une unité
+  multiplie par $e \approx 2{,}7$ le rapport $p_i/p_j$, pour tout
+  $j \neq i$. Deux conséquences pratiques en découlent.
+  \begin{itemize}
+    \item D'après (ii), un modèle paramétré n'attribue \emph{jamais}
+    une probabilité exactement nulle à un token : tout est possible,
+    seulement très improbable. Pour qu'un token ait une probabilité
+    proche de $1$, il faut que son logit dépasse tous les autres d'un
+    écart grand. Par exemple, $p_i \geq 0{,}99$ face à $10^5$
+    concurrents de logits égaux demande un écart d'environ
+    $\log(99 \times 10^5) \approx 16$.
+    \item On calcule en pratique $\softmax(z - (\max_i z_i)\mathbf{1})$,
+    qui est égal à $\softmax(z)$ d'après (i), pour éviter les
+    dépassements de capacité dans le calcul de $e^{z_i}$.
+  \end{itemize}
 \end{remarque}
 
 \subsection{Du modèle de langage à l'assistant}\label{sec:assistant}
