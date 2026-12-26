@@ -1,0 +1,1054 @@
+% ======================================================================
+%  Chapitre 0 — Introduction et panorama
+% ======================================================================
+\chapter{Introduction et panorama}\label{ch:intro}
+
+Ce chapitre fixe le cadre. Il dit ce qu'est un modèle de langage, à
+partir d'une définition mathématique précise et volontairement
+minimale. Il met en place les trois ingrédients que le reste du cours
+détaillera : des données, une famille de fonctions paramétrées et un
+algorithme d'optimisation. Il retrace l'histoire du domaine, pour
+situer chaque chapitre dans le temps, et fixe enfin les notations et
+les conventions de lecture.
+
+Aucun prérequis n'est supposé au-delà des probabilités sur un ensemble
+fini. Les rares notions utilisées sont rappelées dans des encadrés
+verts.
+
+% ----------------------------------------------------------------------
+\section{Ce qu'est un modèle de langage}\label{sec:ml-def}
+
+\subsection{Textes, tokens et vocabulaire}
+
+Un modèle de langage ne manipule pas des lettres ni des mots, mais des
+\emph{tokens} : des fragments de texte (souvent des morceaux de mots)
+tirés d'un ensemble fini fixé une fois pour toutes. Le découpage du
+texte en tokens, ou \emph{tokenisation}, est étudié au
+chapitre~4. Pour l'instant, il suffit de savoir que c'est une
+bijection entre les textes et certaines suites finies de tokens.
+
+\begin{definition}[Vocabulaire, texte]\label{def:vocabulaire}
+  Un \emph{vocabulaire} est un ensemble fini $\V$, dont les éléments
+  sont appelés \emph{tokens}. On note $k = \abs{\V}$ son cardinal. Un
+  \emph{texte} de longueur $T$ est un élément
+  $x = (x_1, \dots, x_T)$ de $\V^T$. On note
+  $\V^* = \bigcup_{T \geq 0} \V^T$ l'ensemble des textes de longueur
+  finie, le texte vide $()$ compris, et, pour $t \leq T$,
+  $x_{<t} = (x_1, \dots, x_{t-1})$ le \emph{préfixe} de $x$ de
+  longueur $t-1$.
+\end{definition}
+
+\begin{exemple}
+  Dans les modèles actuels, $k$ est de l'ordre de \num{e5}. Le token
+  \og\texttt{ math}\fg{} (avec l'espace initiale) peut en être un,
+  tandis que \og\texttt{ématiques}\fg{} en est un autre. Le mot
+  \og\texttt{ mathématiques}\fg{} est alors représenté par deux
+  tokens. À l'autre extrême, on peut prendre pour $\V$ un alphabet de
+  quelques dizaines de caractères : c'est ce que fera le TP de ce
+  chapitre.
+\end{exemple}
+
+\subsection{La définition}
+
+\begin{rappel}[probabilités sur un ensemble fini][R3]
+  Une loi de probabilité sur un ensemble fini $E$ est une fonction
+  $p : E \to [0,1]$ telle que $\sum_{e \in E} p(e) = 1$. On note
+  \[
+    \Delta(E) = \Bigl\{ p \in [0,1]^E \;:\; \textstyle\sum_{e\in E} p(e) = 1 \Bigr\}
+  \]
+  l'ensemble de ces lois, appelé \emph{simplexe} : c'est un convexe
+  compact de $\R^E$, d'intérieur relatif
+  $\{p : p(e) > 0 \text{ pour tout } e\}$.
+
+  Pour deux événements $A$ et $B$ avec $\P(A) > 0$, on pose
+  $\P(B \mid A) = \P(A \cap B) / \P(A)$. La \emph{formule des
+  probabilités composées} s'écrit alors, pour des événements
+  $A_1, \dots, A_T$ tels que $\P(A_1 \cap \dots \cap A_{T-1}) > 0$ :
+  \[
+    \P(A_1 \cap \dots \cap A_T) = \P(A_1)\, \P(A_2 \mid A_1) \cdots
+    \P(A_T \mid A_1 \cap \dots \cap A_{T-1}).
+  \]
+  C'est exactement ce que traduit un arbre pondéré : la probabilité
+  d'un chemin est le produit des probabilités portées par ses branches.
+\end{rappel}
+
+\begin{definition}[Modèle de langage]\label{def:modele-langage}
+  Un \emph{modèle de langage} (autorégressif) sur $\V$ est une
+  application
+  \[
+    q : \V^* \longrightarrow \Delta(\V), \qquad
+    x_{<t} \longmapsto q(\,\cdot \mid x_{<t}),
+  \]
+  qui associe à tout préfixe une loi de probabilité sur le token
+  suivant. Le nombre $q(v \mid x_{<t})$ se lit \enquote{probabilité
+  que le token suivant soit $v$, sachant le préfixe $x_{<t}$}.
+\end{definition}
+
+Tout le reste du cours décrit comment construire une \emph{bonne}
+application $q$, c'est-à-dire une application qui attribue une forte
+probabilité aux textes que les humains écrivent effectivement. Elle
+est en pratique codée par un réseau de neurones et sa sortie s'appelle
+la \emph{distribution prédictive}. La définition peut sembler pauvre.
+Le résultat suivant montre pourtant qu'elle ne perd rien : se donner
+un modèle de langage, c'est exactement se donner une loi de
+probabilité sur les textes.
+
+\begin{proposition}[Factorisation autorégressive \etoile]\label{prop:factorisation}
+  Soit $T \geq 1$.
+  \begin{enumerate}[(i)]
+    \item Soit $q$ un modèle de langage sur $\V$. La formule
+    \begin{equation}\label{eq:factorisation}
+      P_q(x_1, \dots, x_T) = \prod_{t=1}^{T} q(x_t \mid x_{<t})
+    \end{equation}
+    définit une loi de probabilité $P_q$ sur $\V^T$. Si
+    $X = (X_1, \dots, X_T)$ est de loi $P_q$, alors, pour tout
+    $t \in \intervE{1}{T}$ et tout préfixe $x_{<t}$ tel que
+    $\P(X_{<t} = x_{<t}) > 0$,
+    \[
+      \P(X_t = v \mid X_{<t} = x_{<t}) = q(v \mid x_{<t})
+      \qquad \text{pour tout } v \in \V.
+    \]
+    \item Réciproquement, toute loi de probabilité $P$ sur $\V^T$ est
+    de la forme $P_q$ pour au moins un modèle de langage $q$. Ce modèle
+    est unique sur les préfixes de probabilité non nulle.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+  \emph{(i)} La positivité de $P_q$ est claire. Pour
+  $s \in \intervE{0}{T}$, posons
+  $\pi_s(x_1, \dots, x_s) = \prod_{t=1}^{s} q(x_t \mid x_{<t})$, avec
+  $\pi_0 = 1$. Comme $q(\cdot \mid x_{<s})$ est une loi de
+  probabilité,
+  \[
+    \sum_{x_s \in \V} \pi_s(x_1, \dots, x_s)
+    = \pi_{s-1}(x_1, \dots, x_{s-1}) \sum_{x_s \in \V} q(x_s \mid x_{<s})
+    = \pi_{s-1}(x_1, \dots, x_{s-1}).
+  \]
+  On somme successivement sur $x_T$, puis $x_{T-1}$, et ainsi de suite
+  jusqu'à $x_1$ (les sommes sont finies et l'ordre est indifférent).
+  On obtient $\sum_{x \in \V^T} P_q(x) = \pi_0 = 1$ : $P_q$ est bien
+  une loi de probabilité. Le même calcul, arrêté à l'étape $s$, donne
+  la loi marginale des $s$ premiers tokens :
+  \[
+    \P(X_1 = x_1, \dots, X_s = x_s)
+    = \sum_{x_{s+1}, \dots, x_T} P_q(x) = \pi_s(x_1, \dots, x_s).
+  \]
+  Si $\P(X_{<t} = x_{<t}) = \pi_{t-1}(x_{<t}) > 0$, on en déduit
+  \[
+    \P(X_t = v \mid X_{<t} = x_{<t})
+    = \frac{\pi_t(x_{<t}, v)}{\pi_{t-1}(x_{<t})} = q(v \mid x_{<t}).
+  \]
+
+  \emph{(ii)} Soit $P$ une loi sur $\V^T$ et $X$ de loi $P$. On
+  définit $q$ ainsi :
+  \begin{itemize}
+    \item pour un préfixe $x_{<t}$ de longueur $t - 1 < T$ et de
+    probabilité non nulle, $q(\cdot \mid x_{<t})$ est la loi
+    conditionnelle de $X_t$ sachant $\{X_{<t} = x_{<t}\}$ ;
+    \item pour les autres préfixes, $q(\cdot \mid x_{<t})$ est une loi
+    arbitraire, par exemple uniforme.
+  \end{itemize}
+  Fixons $x \in \V^T$ et notons $A_t = \{X_t = x_t\}$.
+  \begin{itemize}
+    \item Si $\P(X_{<T} = x_{<T}) > 0$, la formule des probabilités
+    composées donne directement $P(x) = P_q(x)$.
+    \item Sinon, soit $s$ le plus petit indice tel que
+    $\P(X_{\leq s} = x_{\leq s}) = 0$. On a $s \leq T-1$, et
+    $\P(X_{<s} = x_{<s}) > 0$ par minimalité (c'est l'événement
+    certain si $s=1$). Donc
+    $q(x_s \mid x_{<s}) = \P(X_{\le s} = x_{\le s}) / \P(X_{<s} =
+    x_{<s}) = 0$, si bien que $P_q(x) = 0 = P(x)$.
+  \end{itemize}
+  L'unicité sur les préfixes de probabilité non nulle découle
+  de~(i) : sur ces préfixes, $q$ est forcément la loi conditionnelle.
+\end{proof}
+
+\begin{remarque}[textes de longueur variable]\label{rem:fin}
+  Les vrais textes n'ont pas une longueur fixée à l'avance. On ajoute
+  donc à $\V$ un token spécial $\langle\mathrm{fin}\rangle$ et l'on
+  arrête la génération dès qu'il est tiré. Pour obtenir une loi sur
+  $\V^*$, il faut cette fois construire une loi sur les suites
+  \emph{infinies} $\V^{\N^*}$ à partir de lois conditionnelles. C'est
+  l'objet du \emph{théorème d'Ionescu-Tulcea}, qui généralise~(i). Il
+  faut aussi que le token de fin soit tiré presque sûrement, ce qui
+  est le cas par exemple si
+  $q(\langle\mathrm{fin}\rangle \mid x_{<t}) \geq \varepsilon > 0$
+  pour tout préfixe (Borel--Cantelli). Nous n'aurons pas besoin de
+  cette généralité.
+\end{remarque}
+
+\subsection{Générer du texte}
+
+La factorisation~\eqref{eq:factorisation} donne immédiatement un
+algorithme pour tirer un texte selon $P_q$ : on tire les tokens un par
+un, chacun selon la loi prédictive sachant ce qui précède. C'est
+\emph{exactement} ce que fait un assistant conversationnel quand il
+\enquote{écrit} sa réponse.
+
+\begin{tcolorbox}[cia=ciaBleu, colback=white, title={Algorithme 0.1 (génération autorégressive).}, attach title to upper={\par\smallskip}]
+  \textbf{Entrée :} un modèle $q$, un préfixe initial
+  $(x_1, \dots, x_{t_0})$ (le \emph{prompt}), une longueur maximale
+  $T$.
+  \begin{enumerate}[1.]
+    \item Pour $t = t_0 + 1, \dots, T$ :
+    \begin{enumerate}[(a)]
+      \item calculer la loi $q(\cdot \mid x_{<t}) \in \Delta(\V)$ ;
+      \item tirer $x_t \sim q(\cdot \mid x_{<t})$, indépendamment des
+      tirages précédents conditionnellement au préfixe ;
+      \item si $x_t = \langle\mathrm{fin}\rangle$, s'arrêter.
+    \end{enumerate}
+    \item Renvoyer $(x_{t_0+1}, \dots, x_t)$.
+  \end{enumerate}
+\end{tcolorbox}
+
+D'après la proposition~\ref{prop:factorisation}, le texte produit suit
+la loi $P_q$ conditionnée par le préfixe initial. Trois conséquences,
+qui surprennent souvent, en découlent directement :
+\begin{itemize}
+  \item \textbf{La sortie est aléatoire.} Deux requêtes identiques
+  peuvent recevoir deux réponses différentes. Le paramètre de
+  \emph{température}, étudié au chapitre~8, déforme $q$ pour rendre
+  le tirage plus ou moins déterministe.
+  \item \textbf{Le modèle ne revient jamais en arrière.} Un token tiré
+  est définitif et conditionne toute la suite. Une erreur au début
+  d'un raisonnement se propage donc, ce qui explique en partie
+  pourquoi \enquote{réfléchir avant de répondre}, c'est-à-dire générer
+  d'abord un raisonnement, aide (chapitre~8).
+  \item \textbf{Le modèle ne fait rien d'autre.} Il n'y a pas de
+  recherche dans une base de données, ni de \enquote{compréhension}
+  séparée de la prédiction : tout ce que le modèle sait faire passe
+  par le calcul de $q(\cdot \mid x_{<t})$. Les outils (recherche web,
+  exécution de code) sont ajoutés \emph{autour} du modèle, comme on
+  le verra à la section~\ref{sec:assistant}.
+\end{itemize}
+
+\begin{exemple}[un modèle bigramme jouet]\label{ex:bigramme}
+  Prenons $\V = \{\text{le}, \text{chat}, \text{chien}, \text{dort},
+  \text{mange}, \text{.}\}$, un token de début $\langle\mathrm{d}\rangle$, et
+  un modèle qui ne regarde que le dernier token du préfixe : on parle
+  de modèle \emph{bigramme}. Ses lois conditionnelles sont données par
+  le tableau suivant, où chaque ligne est une loi de probabilité :
+  \begin{center}
+    \begin{tabular}{l*{6}{c}}
+      \toprule
+      dernier token & le & chat & chien & dort & mange & . \\
+      \midrule
+      $\langle\mathrm{d}\rangle$ & 1 & & & & & \\
+      le    & & 0{,}6 & 0{,}4 & & & \\
+      chat  & & & & 0{,}5 & 0{,}5 & \\
+      chien & & & & 0{,}3 & 0{,}7 & \\
+      dort, mange & & & & & & 1 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  La proposition~\ref{prop:factorisation} donne
+  $P(\text{le chat dort .}) = 1 \times 0{,}6 \times 0{,}5 \times 1 =
+  0{,}3$. L'exercice~\ref{ex:bigramme-jouet} complète le calcul.
+\end{exemple}
+
+\subsection{Pourquoi prédire le token suivant n'est pas une tâche triviale}
+
+On résume souvent un modèle de langage par l'expression \enquote{il
+prédit simplement le mot suivant}. L'expression est exacte, mais le
+mot \enquote{simplement} est trompeur, pour deux raisons.
+
+\paragraph{La prédiction exige des connaissances.} Pour attribuer une
+forte probabilité au bon token à la fin de \enquote{La capitale de
+l'Australie est}, il faut une connaissance factuelle. Pour prédire la
+ligne suivante d'une démonstration, il faut suivre le raisonnement.
+Pour prédire la réplique d'un personnage, il faut modéliser ses
+intentions. Un modèle qui prédit \emph{bien} le texte humain dans
+toute sa diversité doit avoir encodé, d'une manière ou d'une autre,
+une grande partie de ce qui rend ce texte prévisible.
+
+\begin{intuition}[prédire, c'est comprimer]
+  Shannon a montré qu'un bon prédicteur se transforme en bon
+  compresseur, et réciproquement~\cite{shannon1948}. Grâce au codage
+  arithmétique, un texte $x$ peut être codé en environ
+  $-\log_2 P_q(x)$ bits. Minimiser la perte d'un modèle de langage,
+  c'est donc chercher le code le plus court pour l'ensemble des textes
+  humains. Ce point de vue, rendu rigoureux au chapitre~4 avec
+  l'entropie et la divergence de Kullback--Leibler, explique pourquoi
+  la qualité de prédiction se mesure en \emph{bits par token}.
+\end{intuition}
+
+\paragraph{Un tableau ne suffit pas.} Le modèle bigramme de
+l'exemple~\ref{ex:bigramme} est un simple tableau. Il est tentant de
+le généraliser en tabulant $q(\cdot \mid x_{<t})$ pour \emph{tous} les
+préfixes. C'est impossible, car le nombre de préfixes croît de façon
+exponentielle (exercice~\ref{ex:explosion}). Surtout, cela ne
+servirait à rien : l'écrasante majorité des préfixes qu'un modèle
+rencontre ne figure dans aucun texte d'entraînement. Le modèle doit
+donc \emph{généraliser} à des contextes jamais vus. C'est pourquoi on
+remplace le tableau par une fonction paramétrée
+$q_\theta(\cdot \mid x_{<t})$, avec $\theta \in \R^N$. Elle est
+\enquote{lisse} en un sens convenable, pour que des contextes
+semblables reçoivent des prédictions semblables. En pratique, cette
+fonction produit un vecteur de scores réels, puis le transforme en
+loi de probabilité par l'application suivante.
+
+\begin{definition}[Logits, softmax]\label{def:softmax}
+  Pour $z \in \R^k$, on définit $\softmax(z) \in \Delta(\intervE{1}{k})$
+  par
+  \[
+    \softmax(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{k} e^{z_j}},
+    \qquad i \in \intervE{1}{k}.
+  \]
+  Les coordonnées $z_i$ sont appelées \emph{logits}. Un modèle de
+  langage paramétré calcule un vecteur de logits
+  $z_\theta(x_{<t}) \in \R^{\V}$ et pose
+  $q_\theta(\cdot \mid x_{<t}) = \softmax\bigl(z_\theta(x_{<t})\bigr)$.
+\end{definition}
+
+\begin{proposition}\label{prop:softmax}
+  L'application $\softmax : \R^k \to \Delta(\intervE{1}{k})$ vérifie
+  les propriétés suivantes.
+  \begin{enumerate}[(i)]
+    \item Elle est invariante par translation selon
+    $\mathbf{1} = (1, \dots, 1)$ :
+    $\softmax(z + c\mathbf{1}) = \softmax(z)$ pour tout $c \in \R$.
+    \item Son image est l'intérieur relatif du simplexe,
+    $\{p : p_i > 0 \text{ pour tout } i\}$.
+    \item Elle induit une bijection de l'hyperplan
+    $H = \{z : \sum_i z_i = 0\}$ sur cet intérieur relatif, de
+    réciproque $p \mapsto \log p - \bigl(\frac1k \sum_j \log p_j\bigr)\mathbf{1}$.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+  (i) Le facteur $e^{c}$ apparaît au numérateur et au dénominateur.
+  (ii) Les coordonnées sont strictement positives et de somme $1$,
+  donc l'image est contenue dans l'intérieur relatif. Réciproquement,
+  si $p_i > 0$ pour tout $i$, alors $z = (\log p_i)_i$ vérifie
+  $\softmax(z)_i = p_i / \sum_j p_j = p_i$.
+  (iii) Soit $p$ dans l'intérieur relatif. D'après (i) et (ii),
+  $\softmax(z) = p$ si et seulement si $z \in \log p + \R\mathbf{1}$.
+  Cette droite affine rencontre $H$ en exactement un point, celui qui
+  est indiqué dans l'énoncé.
+\end{proof}
+
+\begin{remarque}
+  Le point (ii) a une conséquence concrète : un modèle paramétré
+  n'attribue \emph{jamais} une probabilité exactement nulle à un
+  token. Tout est possible, seulement très improbable. Le point (i)
+  sert en pratique : on calcule $\softmax(z - \max_i z_i \mathbf{1})$
+  pour éviter les dépassements de capacité dans $e^{z_i}$.
+\end{remarque}
+
+\subsection{Du modèle de langage à l'assistant}\label{sec:assistant}
+
+Un assistant comme Claude n'est pas \emph{seulement} un modèle de
+langage au sens de la définition~\ref{def:modele-langage}. Il est
+construit en trois couches, résumées par la
+figure~\ref{fig:couches}.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      couche/.style={draw=#1, fill=#1!8, thick, minimum width=11.5cm,
+        minimum height=1.25cm, align=left, text width=11cm, font=\small},
+      lab/.style={font=\small\bfseries, anchor=west}]
+    \node[couche=ciaBleu] (a) at (0,0) {\textbf{Pré-entraînement} (chapitres 4 à 7). On
+      apprend $q_\theta$ sur un immense corpus de textes. Le résultat est un
+      \emph{modèle de base}, qui continue n'importe quel texte de manière plausible.};
+    \node[couche=ciaBordeaux, above=0.25cm of a] (b) {\textbf{Post-entraînement}
+      (chapitre 7). Affinage sur des dialogues, apprentissage par renforcement à
+      partir de préférences humaines ou de récompenses vérifiables. Le modèle de
+      base devient un \emph{assistant} qui suit des consignes.};
+    \node[couche=ciaVert, above=0.25cm of b] (c) {\textbf{Système autour du modèle}
+      (chapitre 8). Instructions système, outils (recherche, exécution de code,
+      fichiers), mémoire, boucle agentique : le modèle \emph{décide} d'appeler un
+      outil en générant des tokens spéciaux.};
+  \end{tikzpicture}
+  \caption{Les trois couches d'un assistant conversationnel. À chaque
+    couche, la seule opération du modèle reste le calcul de
+    $q_\theta(\cdot \mid x_{<t})$.}
+  \label{fig:couches}
+\end{figure}
+
+\begin{exemple}[ce que \enquote{voit} un assistant]
+  Une conversation est sérialisée en un seul texte, avec des tokens
+  spéciaux qui délimitent les rôles. Schématiquement :
+  \begin{center}\small\ttfamily
+    \begin{tabular}{l}
+      <système> Tu es un assistant pour enseignants\ldots{} </système>\\
+      <utilisateur> Démontre que $\sqrt2$ est irrationnel. </utilisateur>\\
+      <assistant> Supposons par l'absurde que\ldots
+    \end{tabular}
+  \end{center}
+  La réponse est obtenue par l'algorithme~0.1, à partir de ce préfixe.
+  L'\enquote{identité} de l'assistant, ses consignes et l'historique
+  de la conversation ne sont rien d'autre qu'une partie du préfixe.
+  C'est pourquoi la manière de formuler une demande, autrement dit le
+  \emph{prompt}, influence autant la réponse (voir la fiche~U1).
+\end{exemple}
+
+% ----------------------------------------------------------------------
+\section{Les trois ingrédients}\label{sec:ingredients}
+
+Construire $q_\theta$ demande trois choses, auxquelles correspondent
+les trois premières parties du cours.
+
+\begin{enumerate}
+  \item \textbf{Des données} : un corpus $\mathcal{D}$ de textes. Pour
+  les grands modèles, il compte des milliers de milliards de tokens
+  (pages web filtrées, livres, code, articles scientifiques).
+  \item \textbf{Une architecture} : une famille de fonctions
+  $\theta \mapsto q_\theta$. Depuis 2017, c'est presque toujours un
+  \emph{Transformer} (chapitres~5 et~6), avec un nombre $N$ de
+  paramètres réels allant de quelques millions à plusieurs milliers
+  de milliards.
+  \item \textbf{Un objectif et un algorithme d'optimisation} : on
+  cherche $\theta$ qui rend le corpus le plus probable possible. On
+  minimise pour cela l'\emph{entropie croisée empirique}
+  \begin{equation}\label{eq:objectif}
+    \Loss(\theta) = -\frac{1}{\abs{\mathcal{D}}} \sum_{x \in \mathcal{D}}
+    \sum_{t} \log q_\theta(x_t \mid x_{<t}),
+  \end{equation}
+  qui revient à maximiser la log-vraisemblance $\log P_{q_\theta}$ du
+  corpus. On la minimise par descente de gradient stochastique
+  (chapitre~2), les gradients étant calculés par rétropropagation
+  (chapitre~3).
+\end{enumerate}
+
+\begin{remarque}[apprentissage auto-supervisé]
+  L'objectif~\eqref{eq:objectif} ne demande aucune annotation
+  humaine : la \enquote{bonne réponse} $x_t$ est lue dans le texte
+  lui-même. On parle d'apprentissage \emph{auto-supervisé}. C'est ce
+  qui permet d'utiliser des corpus gigantesques et c'est l'une des
+  clés du succès des modèles de langage. Le post-entraînement, lui,
+  utilise des données plus coûteuses : démonstrations, préférences
+  humaines, problèmes à solution vérifiable.
+\end{remarque}
+
+\paragraph{Ordres de grandeur.} Le tableau~\ref{tab:ordres} donne
+quelques repères tirés des publications de référence. Le nombre $C$
+d'opérations flottantes nécessaires à l'entraînement suit la règle
+empirique $C \approx 6ND$, où $N$ est le nombre de paramètres et $D$
+le nombre de tokens d'entraînement. Cette règle sera justifiée aux
+chapitres~6 et~7. Les modèles commerciaux les plus récents ne publient
+plus ces chiffres. Les estimations publiques les situent au-delà de
+\num{e25} opérations.
+
+\begin{table}[ht]
+  \centering\small
+  \begin{tabular}{llrrr}
+    \toprule
+    Modèle & Année & Paramètres $N$ & Tokens $D$ & Calcul $6ND$ \\
+    \midrule
+    GPT-2~\cite{radford2019}   & 2019 & \num{1.5e9} & ---          & ---        \\
+    GPT-3~\cite{brown2020}     & 2020 & \num{1.75e11} & \num{3e11} & \num{3e23} \\
+    Chinchilla~\cite{hoffmann2022} & 2022 & \num{7e10} & \num{1.4e12} & \num{6e23} \\
+    Llama~3.1 405B~\cite{dubey2024} & 2024 & \num{4.05e11} & \num{1.5e13} & \num{4e25} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Quelques ordres de grandeur publiés. Le passage de GPT-3 à
+    Chinchilla illustre la leçon des lois d'échelle (chapitre~7) : à
+    calcul égal, mieux vaut un modèle plus petit entraîné sur plus de
+    données.}
+  \label{tab:ordres}
+\end{table}
+
+% ----------------------------------------------------------------------
+\section{IA, apprentissage automatique, apprentissage profond}\label{sec:vocabulaire}
+
+Les termes sont souvent confondus. La figure~\ref{fig:inclusions} les
+emboîte.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[font=\small]
+    \draw[thick, ciaBleu, fill=ciaBleu!5] (0,0) ellipse (6.9cm and 2.7cm);
+    \draw[thick, ciaVert, fill=ciaVert!8] (1.2,0) ellipse (5.3cm and 2.15cm);
+    \draw[thick, ciaBordeaux, fill=ciaBordeaux!8] (2.45,0) ellipse (3.65cm and 1.6cm);
+    \draw[thick, ciaOrange, fill=ciaOrange!15] (3.75,0) ellipse (1.7cm and 0.95cm);
+    \node[ciaBleu, align=center] at (-5.45,0) {\textbf{Intelligence}\\\textbf{artificielle}};
+    \node[ciaVert, align=center] at (-2.55,0) {\textbf{Apprentissage}\\\textbf{automatique}};
+    \node[ciaBordeaux, align=center] at (0.45,0) {\textbf{Apprentissage}\\\textbf{profond}};
+    \node[ciaOrange!80!black, align=center] at (3.75,0) {\textbf{LLM}};
+  \end{tikzpicture}
+  \caption{Emboîtement des notions. L'IA comprend aussi des approches
+    sans apprentissage (logique, recherche dans un arbre de jeu,
+    systèmes experts).}
+  \label{fig:inclusions}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Intelligence artificielle} : le projet de faire
+  accomplir par des machines des tâches qui semblent demander de
+  l'intelligence. Il inclut l'IA \emph{symbolique} : règles écrites à
+  la main, démonstration automatique, planification.
+  \item \textbf{Apprentissage automatique} (\emph{machine learning})
+  : le comportement n'est pas programmé règle par règle mais
+  \emph{ajusté sur des données}. On distingue l'apprentissage
+  \emph{supervisé} (exemples étiquetés), \emph{non supervisé}
+  (structure des données sans étiquette), \emph{auto-supervisé} (les
+  étiquettes sont tirées des données elles-mêmes) et \emph{par
+  renforcement} (un agent reçoit des récompenses).
+  \item \textbf{Apprentissage profond} (\emph{deep learning}) : la
+  famille de fonctions est un réseau de neurones à nombreuses couches,
+  entraîné par gradient.
+  \item \textbf{Grands modèles de langage} (LLM) : réseaux profonds,
+  presque toujours des Transformers, pré-entraînés en mode
+  auto-supervisé sur du texte. Ils sont ensuite post-entraînés, en
+  partie par renforcement.
+\end{itemize}
+
+% ----------------------------------------------------------------------
+\section{Repères historiques}\label{sec:histoire}
+
+L'histoire de l'IA alterne périodes d'enthousiasme et
+\enquote{hivers}. Elle oppose longtemps deux courants : l'IA
+\emph{symbolique}, qui manipule des règles explicites, et l'IA
+\emph{connexionniste}, qui ajuste les poids de réseaux de neurones
+artificiels. Les modèles de langage actuels sont le triomphe du
+second courant, combiné à une idée bien plus ancienne : la
+modélisation probabiliste du texte. La figure~\ref{fig:frise} résume
+les étapes utiles à ce cours.
+
+\begin{figure}[p]
+  \centering
+  \begin{tikzpicture}[font=\small, x=1cm, y=-0.62cm]
+    \def\ev#1#2#3#4{% ligne, année, couleur, texte
+      \node[anchor=east, font=\small\bfseries, text=#3] at (-0.35,#1) {#2};
+      \fill[#3] (0,#1) circle (2.6pt);
+      \node[anchor=west, text width=12.3cm] at (0.35,#1) {#4};}
+    \draw[thick, ciaGris!60] (0,-0.6) -- (0,28.0);
+    \ev{0}{1943}{ciaVert}{Neurone formel de McCulloch et Pitts~\cite{mcculloch1943}.}
+    \ev{1.1}{1948}{ciaVert}{Shannon : théorie de l'information ; textes générés par des modèles de $n$-grammes~\cite{shannon1948}.}
+    \ev{2.2}{1950}{ciaVert}{Turing : \enquote{Les machines peuvent-elles penser ?}, jeu de l'imitation~\cite{turing1950}.}
+    \ev{3.2}{1951}{ciaVert}{Shannon estime l'entropie de l'anglais par un jeu de prédiction~\cite{shannon1951}.}
+    \ev{4.2}{1956}{ciaVert}{Conférence de Dartmouth : naissance du terme \enquote{intelligence artificielle}.}
+    \ev{5.2}{1958}{ciaVert}{Perceptron de Rosenblatt, premier neurone \emph{appris}~\cite{rosenblatt1958}.}
+    \ev{6.4}{1969}{ciaVert}{Minsky et Papert : limites du perceptron à une couche (le \og ou exclusif\fg)~\cite{minsky1969}. Premier hiver.}
+    \ev{7.8}{1986}{ciaBleu}{Rétropropagation popularisée par Rumelhart, Hinton et Williams~\cite{rumelhart1986}.}
+    \ev{8.9}{1989}{ciaBleu}{Réseaux convolutifs de LeCun pour la lecture des codes postaux~\cite{lecun1989}. Théorème d'approximation universelle.}
+    \ev{10.0}{1997}{ciaBleu}{LSTM, réseau récurrent à mémoire~\cite{hochreiter1997}.}
+    \ev{11.0}{2003}{ciaBleu}{Premier modèle de langage neuronal (Bengio et al.)~\cite{bengio2003}.}
+    \ev{12.3}{2012}{ciaBordeaux}{AlexNet écrase la compétition ImageNet grâce aux GPU~\cite{krizhevsky2012} : début de l'apprentissage profond moderne.}
+    \ev{13.5}{2013}{ciaBordeaux}{word2vec : plongements de mots, \og roi $-$ homme $+$ femme $\approx$ reine\fg~\cite{mikolov2013}.}
+    \ev{14.7}{2014}{ciaBordeaux}{Traduction neuronale de séquence à séquence~\cite{sutskever2014} ; mécanisme d'attention~\cite{bahdanau2015}.}
+    \ev{15.8}{2016}{ciaBordeaux}{AlphaGo bat Lee Sedol au go~\cite{silver2016}.}
+    \ev{17.1}{2017}{ciaOrange}{\textbf{Le Transformer} : \enquote{Attention Is All You Need}~\cite{vaswani2017}.}
+    \ev{18.2}{2018}{ciaOrange}{GPT~\cite{radford2018} et BERT~\cite{devlin2019} : pré-entraîner puis spécialiser. Prix Turing à Bengio, Hinton et LeCun.}
+    \ev{19.3}{2019}{ciaOrange}{GPT-2 : génération de texte cohérent sur plusieurs paragraphes~\cite{radford2019}.}
+    \ev{20.3}{2020}{ciaOrange}{GPT-3 et l'apprentissage \enquote{en contexte}~\cite{brown2020} ; lois d'échelle~\cite{kaplan2020}.}
+    \ev{21.4}{2022}{ciaOrange}{Chinchilla~\cite{hoffmann2022} ; InstructGPT et le RLHF~\cite{ouyang2022} ; lancement de ChatGPT (novembre).}
+    \ev{22.9}{2023}{ciaViolet}{GPT-4, premières versions de Claude, Llama : modèles multimodaux ; modèles à poids ouverts.}
+    \ev{24.75}{2024}{ciaViolet}{Modèles de \og raisonnement\fg{} entraînés par renforcement~\cite{openai2024o1} ; protocole MCP pour connecter des outils~\cite{anthropic2024mcp}. Prix Nobel de physique (Hopfield, Hinton) et de chimie (Baker, Hassabis, Jumper).}
+    \ev{26.5}{2025}{ciaViolet}{DeepSeek-R1, raisonnement à poids ouverts~\cite{deepseek2025} ; essor des \emph{agents} (agents de code, navigation, tâches longues).}
+    \ev{27.6}{2026}{ciaViolet}{\emph{La veille mensuelle prend le relais de cette frise.}}
+    % légende
+    \foreach \c/\t/\x/\y in {ciaVert/Fondations/-1.2/29.4, ciaBleu/Connexionnisme/3.2/29.4,
+        ciaBordeaux/Apprentissage profond/7.6/29.4, ciaOrange/Transformers/-1.2/30.4,
+        ciaViolet/Assistants et agents/3.2/30.4} {
+      \fill[\c] (\x,\y) circle (2.6pt);
+      \node[anchor=west, font=\footnotesize] at ({\x+0.15},\y) {\t};}
+  \end{tikzpicture}
+  \caption{Frise chronologique. Les couleurs correspondent aux grandes
+    périodes décrites dans le texte.}
+  \label{fig:frise}
+\end{figure}
+
+\subsection{Les fondations (1943--1969)}
+Le \emph{neurone formel} de McCulloch et Pitts est une fonction
+booléenne à seuil : $y = \mathbf{1}[\sum_i w_i x_i \geq b]$. En 1958,
+Rosenblatt montre que les poids $w_i$ peuvent être \emph{appris} à
+partir d'exemples. C'est le perceptron, dont on démontrera la
+convergence en exercice au chapitre~3. Parallèlement, Shannon pose
+les bases de la théorie de l'information. Dans son article fondateur
+de 1948, il génère déjà des \enquote{approximations de l'anglais} en
+tirant les lettres selon les fréquences des $n$-grammes : ce sont les
+ancêtres directs des modèles de langage, et le TP de ce chapitre les
+reproduit. En 1969, Minsky et Papert démontrent qu'un perceptron à une
+couche ne peut pas calculer le \enquote{ou exclusif}. Le résultat,
+interprété (à tort) comme une condamnation des réseaux de neurones,
+contribue au premier \enquote{hiver de l'IA}.
+
+\subsection{Le connexionnisme (1986--2011)}
+L'algorithme de rétropropagation, popularisé en 1986, permet
+d'entraîner des réseaux à plusieurs couches. Ceux-ci échappent à
+l'objection de Minsky et Papert, et le \emph{théorème d'approximation
+universelle} (1989, chapitre~3) montre qu'ils peuvent approcher toute
+fonction continue sur un compact. Les réseaux convolutifs lisent les
+chèques et les codes postaux dès les années~1990. Pour le langage,
+l'approche dominante reste pourtant statistique et
+\emph{non neuronale} : modèles $n$-grammes lissés, en reconnaissance
+de la parole et en traduction automatique. En 2003, Bengio et ses
+coauteurs proposent le premier modèle de langage neuronal. Il associe
+à chaque mot un vecteur appris, idée qui deviendra centrale.
+
+\subsection{L'apprentissage profond (2012--2016)}
+Trois facteurs se conjuguent : de grands jeux de données étiquetés
+(ImageNet), la puissance de calcul des cartes graphiques (GPU) et des
+astuces d'entraînement. En 2012, le réseau convolutif AlexNet divise
+presque par deux le taux d'erreur de la compétition ImageNet. En
+quelques années, l'apprentissage profond s'impose en vision, en
+reconnaissance de la parole puis en traduction. Pour le langage,
+word2vec (2013) produit des \emph{plongements} de mots dont la
+géométrie reflète le sens. Les réseaux récurrents de type
+\enquote{séquence à séquence}, munis d'un mécanisme
+d'\emph{attention} (2014), font progresser nettement la traduction
+automatique.
+
+\subsection{L'ère des Transformers (2017--2022)}
+Le Transformer (2017) abandonne la récurrence au profit de
+l'attention seule. Il se parallélise beaucoup mieux sur GPU, ce qui
+permet d'entraîner des modèles bien plus grands. Une séquence
+d'observations change alors la façon de concevoir le domaine :
+\begin{itemize}
+  \item un même modèle pré-entraîné à prédire le token suivant peut
+  être adapté à de nombreuses tâches (GPT, BERT, 2018) ;
+  \item en augmentant la taille, des capacités nouvelles apparaissent
+  sans entraînement spécifique : GPT-3 (2020) résout des tâches à
+  partir de quelques exemples placés dans le prompt, c'est
+  l'\emph{apprentissage en contexte} ;
+  \item la perte décroît comme une loi de puissance régulière en
+  fonction du calcul, des données et du nombre de paramètres : ce sont
+  les \emph{lois d'échelle}.
+\end{itemize}
+En 2022, l'affinage par renforcement à partir de préférences humaines
+(RLHF) transforme un modèle de base en assistant qui suit des
+consignes. ChatGPT, lancé en novembre 2022, rend cette technologie
+accessible au grand public.
+
+\subsection{Assistants, raisonnement et agents (2023--)}
+Les années suivantes voient se multiplier les assistants : GPT-4,
+Claude, Gemini, ainsi que des modèles à poids ouverts (Llama,
+Mistral, Qwen, DeepSeek). Ces modèles deviennent \emph{multimodaux}
+(images, son) et leurs fenêtres de contexte s'allongent jusqu'à des
+centaines de milliers de tokens. Deux évolutions marquent la période
+récente :
+\begin{itemize}
+  \item les \textbf{modèles de raisonnement} (2024--2025), entraînés
+  par renforcement sur des problèmes dont la réponse est vérifiable
+  (mathématiques, code), qui génèrent un long raisonnement avant de
+  répondre ;
+  \item les \textbf{agents}, qui utilisent des outils (exécution de
+  code, recherche, fichiers) dans une boucle et accomplissent des
+  tâches de plusieurs heures. Des protocoles comme MCP standardisent
+  la connexion de ces outils.
+\end{itemize}
+Cette histoire récente évolue de mois en mois. Le polycopié s'en
+tient aux idées stables. La veille mensuelle suit les nouveautés.
+
+% ----------------------------------------------------------------------
+\section{Notations et conventions}\label{sec:notations}
+
+\begin{center}\small
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.4cm}X}
+    \toprule
+    Notation & Signification \\
+    \midrule
+    $\intervE{1}{n}$ & entiers de $1$ à $n$ \\
+    $x \in \R^d$ & vecteur, \emph{colonne} par défaut ; $x_i$ sa $i$-ième coordonnée \\
+    $A \in \R^{m \times n}$, $A\transp$ & matrice, transposée \\
+    $\scal{x}{y} = x\transp y$, $\norm{x}$ & produit scalaire et norme euclidienne \\
+    $X \in \R^{n \times d}$ & matrice de données : une \emph{ligne} par exemple \\
+    $\mathbf{1}$ & vecteur dont toutes les coordonnées valent $1$ \\
+    $\nabla f(\theta)$ & gradient de $f : \R^N \to \R$ (vecteur colonne) \\
+    $J_f(x)$ & matrice jacobienne de $f : \R^n \to \R^m$, de taille $m \times n$ \\
+    $\log$, $\log_2$ & logarithme népérien, logarithme en base 2 \\
+    $\P$, $\E$, $\Delta(E)$ & probabilité, espérance, simplexe des lois sur $E$ \\
+    $\V$, $k = \abs{\V}$ & vocabulaire, nombre de tokens \\
+    $x_{<t}$, $x_{\leq t}$ & préfixe strict, préfixe large d'un texte \\
+    $q_\theta(\cdot \mid x_{<t})$ & distribution prédictive du modèle \\
+    $\theta \in \R^N$ & paramètres ; $N$ leur nombre \\
+    $\Loss$, $\Risk$ & fonction de perte, risque \\
+    $T$, $d$ & longueur du contexte, dimension des représentations \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+
+\begin{remarque}[lignes ou colonnes ?]\label{rem:lignes-colonnes}
+  En mathématiques, on écrit $y = Wx$ avec $x$ colonne. Les
+  bibliothèques comme NumPy et PyTorch rangent au contraire les
+  exemples en \emph{lignes} : un lot de $n$ vecteurs est une matrice
+  $X \in \R^{n \times d}$, et une couche linéaire calcule
+  $Y = XW\transp$, ou $Y = XW$ avec $W$ de taille $d \times m$. Le
+  cours énonce les résultats en convention colonne et signale la
+  traduction en convention ligne dans les TP. Cette conversion est
+  une source d'erreurs fréquente.
+\end{remarque}
+
+\begin{remarque}[bits et nats]
+  Avec $\log$ népérien, l'entropie croisée se mesure en \emph{nats} ;
+  avec $\log_2$, en \emph{bits}. On passe de l'une à l'autre par
+  $\log_2 u = \log u / \log 2$. Les bibliothèques utilisent le
+  logarithme népérien, tandis que les comparaisons avec la compression
+  se font en bits.
+\end{remarque}
+
+% ----------------------------------------------------------------------
+\section{Comment lire ce polycopié}\label{sec:lecture}
+
+\paragraph{Organisation.} Le cours suit le plan de la
+figure~\ref{fig:dependances}. La partie~I construit les outils
+généraux de l'apprentissage. La partie~II les applique au langage
+jusqu'au Transformer. La partie~III explique comment on passe d'un
+Transformer pré-entraîné à un assistant et à un agent. Chaque
+chapitre se termine par des exercices, avec leurs corrigés regroupés
+à la fin du chapitre, et par un TP en Python.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      ch/.style={draw=#1, fill=#1!8, thick, rounded corners=2pt,
+        minimum width=2.55cm, minimum height=0.95cm, align=center, font=\small},
+      fl/.style={-{Stealth[length=2.2mm]}, thick, ciaGris}, node distance=0.5cm and 0.55cm]
+    \node[ch=ciaGris] (c0) {0. Introduction};
+    \node[ch=ciaBleu, below=of c0, xshift=-4.4cm] (c1) {1. Apprentissage\\statistique};
+    \node[ch=ciaBleu, right=of c1] (c2) {2. Descente\\de gradient};
+    \node[ch=ciaBleu, right=of c2] (c3) {3. Réseaux de\\neurones};
+    \node[ch=ciaBordeaux, below=of c1] (c4) {4. Langage et\\probabilités};
+    \node[ch=ciaBordeaux, right=of c4] (c5) {5. Attention};
+    \node[ch=ciaBordeaux, right=of c5] (c6) {6. Transformer};
+    \node[ch=ciaVert, below=of c4] (c7) {7. Entraîner\\un LLM};
+    \node[ch=ciaVert, right=of c7] (c8) {8. Inférence\\et agents};
+    \node[ch=ciaVert, right=of c8] (c9) {9. Limites};
+    \draw[fl] (c0) -- (c1); \draw[fl] (c1) -- (c2); \draw[fl] (c2) -- (c3);
+    \draw[fl] (c1) -- (c4); \draw[fl] (c3) -- (c5); \draw[fl] (c4) -- (c5);
+    \draw[fl] (c5) -- (c6); \draw[fl] (c6.south) -- ++(0,-0.25) -| (c7.north);
+    \draw[fl] (c7) -- (c8); \draw[fl] (c6) -- (c8); \draw[fl] (c8) -- (c9);
+    \node[anchor=west, font=\footnotesize, text=ciaBleu] at ($(c3.east)+(0.25,0)$) {Partie I};
+    \node[anchor=west, font=\footnotesize, text=ciaBordeaux] at ($(c6.east)+(0.25,0)$) {Partie II};
+    \node[anchor=west, font=\footnotesize, text=ciaVert] at ($(c9.east)+(0.25,0)$) {Partie III};
+  \end{tikzpicture}
+  \caption{Dépendances entre les chapitres. Une flèche $A \to B$ signifie
+    que $B$ utilise des résultats de $A$.}
+  \label{fig:dependances}
+\end{figure}
+
+\paragraph{Les encadrés.} Ils obéissent à un code de couleur constant.
+
+\begin{tcolorbox}[cia=ciaBleu, title={Définition.}]
+  Les définitions sont en bleu.
+\end{tcolorbox}
+\begin{tcolorbox}[cia=ciaBordeaux, title={Théorème.}]
+  Les théorèmes, propositions, lemmes et corollaires sont en
+  bordeaux. Ils sont démontrés, sauf mention explicite et référence à
+  l'appui.
+\end{tcolorbox}
+\begin{rappel}[un rappel][R1]
+  Les rappels de mathématiques sont en vert. Ils sont brefs et
+  renvoient à la fiche de synthèse correspondante (R1 à R4).
+\end{rappel}
+\begin{intuition}
+  En orange : l'idée à garder en tête avant d'entrer dans les
+  calculs.
+\end{intuition}
+\begin{enseigner}
+  En violet, marqués \etoile : des pistes pour transposer le contenu
+  devant des élèves ou des collègues. Le même symbole dans le titre
+  d'un résultat signale qu'il est particulièrement utile en classe.
+\end{enseigner}
+
+\begin{enseigner}[ce chapitre au lycée]
+  La proposition~\ref{prop:factorisation} n'est rien d'autre que
+  \emph{l'arbre pondéré} de première, prolongé sur $T$ niveaux. Une
+  activité simple consiste à faire construire l'arbre du modèle
+  bigramme de l'exemple~\ref{ex:bigramme}, puis à calculer la
+  probabilité de chaque phrase. Les élèves voient ainsi qu'un modèle
+  de langage \emph{choisit au hasard} à chaque étape. Le \enquote{jeu
+  de Shannon}, qui consiste à deviner la lettre suivante d'un texte
+  caché et à compter les essais, fait sentir en dix minutes la
+  différence entre deviner \emph{au hasard} et deviner \emph{avec du
+  contexte}. On peut en déduire une première idée de l'entropie.
+
+  Les conceptions erronées les plus fréquentes chez les élèves sont
+  les suivantes :
+  \begin{itemize}
+    \item \enquote{l'IA cherche la réponse sur Internet} : seulement
+    si un outil de recherche lui est fourni ;
+    \item \enquote{elle a une base de données de réponses} : non, elle
+    génère token par token ;
+    \item \enquote{elle ne se trompe pas sur les calculs} : rien dans
+    l'algorithme~0.1 ne le garantit.
+  \end{itemize}
+\end{enseigner}
+
+% ----------------------------------------------------------------------
+\section{Exercices}
+
+\begin{exercice}[le modèle bigramme jouet]\label{ex:bigramme-jouet}
+  On reprend le modèle de l'exemple~\ref{ex:bigramme}.
+  \begin{enumerate}
+    \item Dessiner l'arbre pondéré des phrases engendrées. Combien de
+    phrases ont une probabilité non nulle ? Vérifier que leurs
+    probabilités ont pour somme $1$.
+    \item Calculer $-\log_2 P(\text{le chien mange .})$, puis la même
+    quantité divisée par le nombre de tokens (bits par token).
+    \item Quelle phrase a la plus forte probabilité ? La phrase obtenue
+    en prenant à chaque étape le token le plus probable (décodage
+    \emph{glouton}) est-elle toujours la plus probable dans ce modèle ?
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Après \enquote{le}, deux choix (chat, chien). Après chacun,
+    deux choix (dort, mange). Puis \enquote{.} est certain. Il y a
+    donc $4$ phrases, de probabilités :
+    \[
+      \begin{array}{ll}
+        P(\text{le chat dort .}) = 0{,}6 \times 0{,}5 = 0{,}30, &
+        P(\text{le chat mange .}) = 0{,}6 \times 0{,}5 = 0{,}30,\\
+        P(\text{le chien dort .}) = 0{,}4 \times 0{,}3 = 0{,}12, &
+        P(\text{le chien mange .}) = 0{,}4 \times 0{,}7 = 0{,}28.
+      \end{array}
+    \]
+    La somme vaut $0{,}30 + 0{,}30 + 0{,}12 + 0{,}28 = 1$, comme le
+    prévoit la proposition~\ref{prop:factorisation}.
+    \item $-\log_2 0{,}28 = \log_2(25/7) \approx 1{,}84$ bit, soit
+    environ $0{,}46$ bit par token pour $4$ tokens. Les tokens
+    \enquote{le} et \enquote{.} sont certains et ne contribuent pas
+    ($-\log_2 1 = 0$) : toute l'information est portée par les deux
+    choix incertains.
+    \item Les phrases \enquote{le chat dort .} et \enquote{le chat
+    mange .} sont \emph{ex æquo} avec $0{,}30$. Le décodage glouton
+    choisit \enquote{chat} ($0{,}6 > 0{,}4$), puis l'un des deux
+    verbes ($0{,}5$) : il trouve donc ici une phrase de probabilité
+    maximale. Ce n'est pas vrai en général : voir
+    l'exercice~\ref{ex:glouton}.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[le glouton n'est pas optimal]\label{ex:glouton}
+  Construire un modèle de langage sur des textes de longueur $2$ pour
+  lequel le décodage glouton, qui choisit
+  $x_1 = \argmax_v q(v)$ puis $x_2 = \argmax_v q(v \mid x_1)$, ne
+  donne pas le texte $(x_1, x_2)$ de probabilité maximale.
+\end{exercice}
+\begin{corrige}
+  Prenons $\V = \{a, b, c\}$, $q(a) = 0{,}6$, $q(b) = 0{,}4$,
+  $q(\cdot \mid a)$ uniforme sur $\V$ et $q(c \mid b) = 0{,}9$. Le
+  glouton choisit $x_1 = a$, puis un token de probabilité $1/3$ : le
+  texte obtenu a la probabilité $0{,}6/3 = 0{,}2$. Or
+  $P(b, c) = 0{,}4 \times 0{,}9 = 0{,}36 > 0{,}2$. Le glouton a pris
+  le meilleur premier pas, mais il mène à un état où la suite est
+  incertaine. Trouver le texte le plus probable est un problème
+  d'optimisation sur un ensemble de taille $k^T$. On l'approche par la
+  \emph{recherche en faisceau} (chapitre~8).
+\end{corrige}
+
+\begin{exercice}[explosion combinatoire]\label{ex:explosion}
+  On prend $k = \abs{\V} = 10^5$ et une fenêtre de contexte de
+  $T = 1000$ tokens.
+  \begin{enumerate}
+    \item Combien y a-t-il de textes de longueur exactement $T$ ?
+    Comparer au nombre d'atomes de l'univers observable, de l'ordre
+    de $10^{80}$.
+    \item Un modèle $n$-gramme tabule $q(\cdot \mid x_{t-n+1}, \dots,
+    x_{t-1})$. Combien de nombres réels contient son tableau ? Pour
+    quelle valeur de $n$ dépasse-t-on les $\num{4e11}$ paramètres de
+    Llama~3.1 405B ?
+    \item Un corpus de $D = \num{1.5e13}$ tokens contient au plus $D$
+    trigrammes distincts. Quelle proportion au plus des trigrammes
+    possibles apparaît dans le corpus ? Qu'en conclure ?
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item $k^T = 10^{5000}$, soit environ $10^{4920}$ fois le nombre
+    d'atomes de l'univers observable. Tabuler une loi sur les textes
+    est hors de question.
+    \item Il y a $k^{n-1}$ contextes et, pour chacun, une loi sur $k$
+    tokens, soit $k^n = 10^{5n}$ nombres ($k^{n-1}(k-1)$ paramètres
+    libres). Dès $n = 3$, on obtient $10^{15} > \num{4e11}$. Un
+    bigramme ($10^{10}$ entrées) reste en deçà.
+    \item Au plus $\num{1.5e13} / 10^{15} = 1{,}5\,\%$ des trigrammes
+    possibles apparaissent. Pour un vrai corpus, la proportion est
+    bien plus faible, car les trigrammes fréquents se répètent. La
+    plupart des contextes rencontrés en pratique n'ont jamais été
+    observés : un modèle utile doit \emph{généraliser}, c'est-à-dire
+    attribuer des prédictions sensées à des contextes jamais vus.
+    C'est ce que permettent les plongements (chapitre~4) : des
+    contextes \enquote{proches} reçoivent des prédictions proches.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[le modèle uniforme et le lissage]\label{ex:uniforme}
+  On mesure la qualité d'un modèle $q$ sur un texte
+  $x = (x_1, \dots, x_T)$ par l'entropie croisée empirique
+  $h(q, x) = -\frac1T \sum_{t=1}^{T} \log_2 q(x_t \mid x_{<t})$.
+  \begin{enumerate}
+    \item Montrer que $h(q, x) \geq 0$. Dans quel cas a-t-on
+    l'égalité ?
+    \item Calculer $h(u, x)$ pour le modèle uniforme $u$, qui vérifie
+    $u(v \mid x_{<t}) = 1/k$ pour tout $v$. Interpréter.
+    \item Que vaut $h(q, x)$ si $q$ attribue une probabilité nulle à
+    l'un des tokens observés ? En déduire l'intérêt du lissage
+    additif utilisé dans le TP :
+    $q(v \mid c) = \dfrac{n(c, v) + \alpha}{n(c) + k\alpha}$, avec
+    $\alpha > 0$, où $n(c,v)$ est le nombre d'occurrences de $v$
+    après le contexte $c$ et $n(c) = \sum_v n(c,v)$.
+    \item Montrer qu'il existe des modèles $q$ et des textes $x$ tels
+    que $h(q, x) > h(u, x)$. Le modèle uniforme n'est donc pas un
+    \enquote{plancher} pour un texte donné.
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Chaque terme $-\log_2 q(x_t \mid x_{<t})$ est positif ou nul
+    car $q(x_t \mid x_{<t}) \in [0, 1]$. On a l'égalité si et
+    seulement si $q(x_t \mid x_{<t}) = 1$ pour tout $t$, c'est-à-dire
+    si le modèle prédit chaque token de $x$ avec certitude.
+    \item $h(u, x) = \log_2 k$ quel que soit $x$. Le modèle uniforme
+    code chaque token avec $\log_2 k$ bits, sans tirer parti d'aucune
+    régularité. C'est la référence affichée par le TP :
+    $\log_2 43 \approx 5{,}43$ bits par caractère pour l'alphabet
+    utilisé.
+    \item Le terme correspondant vaut $-\log_2 0 = +\infty$, donc
+    $h(q, x) = +\infty$. Un modèle estimé par simple comptage
+    attribue une probabilité nulle à tout $n$-gramme absent du corpus
+    d'apprentissage. Le premier $n$-gramme nouveau rencontré en test
+    rend la perte infinie. Avec $\alpha > 0$, on a $q(v \mid c) > 0$
+    pour tout $v$, donc $h < \infty$. On vérifie aussi que
+    $\sum_v q(v \mid c) = (n(c) + k\alpha)/(n(c) + k\alpha) = 1$. Pour
+    un contexte jamais vu ($n(c) = 0$), on retrouve la loi uniforme.
+    (Le lissage additif est l'estimateur bayésien \emph{a posteriori}
+    moyen pour une loi a priori de Dirichlet de paramètre $\alpha$ ;
+    ce point sera vu au chapitre~4.)
+    \item Il suffit que $q$ attribue au token observé une probabilité
+    $< 1/k$. Par exemple, avec $T = 1$, si $q(x_1) = 1/(2k)$, alors
+    $h(q, x) = \log_2 k + 1 > h(u, x)$. En revanche, \emph{en moyenne}
+    sur des textes tirés selon une loi $P$, le meilleur modèle est $P$
+    elle-même, et son entropie croisée moyenne est au plus
+    $\log_2 k$. C'est l'inégalité de Gibbs, démontrée au chapitre~4.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[combien coûte un entraînement ?]\label{ex:cout}
+  On admet la règle $C \approx 6ND$ (section~\ref{sec:ingredients}).
+  \begin{enumerate}
+    \item Calculer $C$ pour Chinchilla ($N = \num{7e10}$,
+    $D = \num{1.4e12}$).
+    \item Un accélérateur récent exécute de l'ordre de
+    \num{e15} opérations par seconde en précision réduite. En pratique,
+    on n'en exploite qu'environ $40\,\%$. Combien d'heures-accélérateur
+    l'entraînement demande-t-il ? Combien de jours sur
+    \num{1000} accélérateurs ?
+    \item Mêmes questions pour Llama~3.1 405B
+    ($C \approx \num{3.8e25}$), avec \num{16000} accélérateurs.
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item $C \approx 6 \times \num{7e10} \times \num{1.4e12} \approx
+    \num{5.9e23}$ opérations.
+    \item Le débit effectif est d'environ \num{4e14} opérations par
+    seconde. Le temps de calcul vaut donc
+    $\num{5.9e23} / \num{4e14} \approx \num{1.5e9}$ secondes-accélérateur,
+    soit environ \num{4.1e5} heures-accélérateur. Sur \num{1000}
+    accélérateurs, cela fait environ $410$ heures, c'est-à-dire
+    $17$ jours.
+    \item $\num{3.8e25}/\num{4e14} \approx \num{9.5e10}$ secondes, soit
+    environ \num{2.6e7} heures-accélérateur. Sur \num{16000}
+    accélérateurs, cela représente environ $1650$ heures, soit à peu
+    près $69$ jours. L'ordre de grandeur, quelques mois sur des
+    dizaines de milliers de puces, est conforme à ce qui est publié.
+    C'est pourquoi seules quelques organisations entraînent des modèles
+    de cette taille.
+  \end{enumerate}
+\end{corrige}
+
+% ----------------------------------------------------------------------
+\begin{tp}{installation et jeu de Shannon}\label{tp:00}
+
+\paragraph{Objectifs.} Installer l'environnement Python des TP. Puis
+reproduire l'expérience de Shannon (1948) : estimer des modèles de
+$n$-grammes de \emph{caractères}, générer du texte et mesurer leur
+qualité en bits par caractère. Les scripts se trouvent dans
+\texttt{tp/tp00/}.
+
+\subsection*{Installation}
+Depuis la racine du projet :
+\begin{lstlisting}[language=bash, numbers=none]
+python3 -m venv .venv && source .venv/bin/activate
+pip install numpy matplotlib
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+python3 tp/verifier_installation.py
+\end{lstlisting}
+La version \enquote{CPU} de PyTorch suffit pour tous les TP du cours.
+
+\subsection*{Partie NumPy : $n$-grammes de caractères}
+Le script \texttt{shannon\_numpy.py} normalise un corpus sur un
+alphabet de $k = 43$ symboles : minuscules, lettres accentuées,
+espace et ponctuation simple. Par défaut, le corpus est le texte même
+de ce polycopié. Le modèle repose sur un simple comptage. Un tableau
+dense à $k^n$ cases serait impossible à stocker dès $n = 6$
+($43^6 \approx \num{6.3e9}$ entiers, soit environ $47$~Go : c'est
+l'exercice~\ref{ex:explosion} en pratique). On ne stocke donc que les
+$n$-grammes \emph{observés}. Chacun est codé par un entier, en
+lisant ses $n$ caractères comme les chiffres d'un nombre écrit en
+base $k$ :
+\codepython[firstline=47, lastline=62]{../tp/tp00/shannon_numpy.py}
+La probabilité conditionnelle lissée
+$q(v \mid c) = \frac{n(c,v) + \alpha}{n(c) + k\alpha}$
+(exercice~\ref{ex:uniforme}) s'obtient en cherchant les effectifs
+$n(c,v)$ et $n(c)$ par dichotomie dans les tables triées :
+\codepython[firstline=65, lastline=79]{../tp/tp00/shannon_numpy.py}
+La génération applique l'algorithme~0.1. L'évaluation calcule
+l'entropie croisée, sur la portion d'apprentissage et sur les
+$10\,\%$ du corpus qui n'ont pas servi au comptage :
+\codepython[firstline=96, lastline=101]{../tp/tp00/shannon_numpy.py}
+
+\paragraph{Questions.}
+\begin{enumerate}
+  \item Lancer \texttt{python3 tp/tp00/shannon\_numpy.py}. Comment
+  évolue la ressemblance des textes générés avec le français quand
+  $n$ augmente de $1$ à $3$ ? Comparer avec les exemples de
+  Shannon~\cite{shannon1948}.
+  \item Comparer l'entropie croisée d'apprentissage et l'entropie
+  croisée de test. Sur le corpus par défaut, d'environ
+  \num{30000} caractères, la seconde atteint un minimum vers $n = 4$
+  (environ $3$ bits par caractère), puis \emph{remonte}, alors que la
+  première reste basse. Expliquer ce phénomène à l'aide de la
+  question~3 de l'exercice~\ref{ex:explosion}, et du nombre de
+  $n$-grammes distincts affiché par le script. Il s'agit du
+  \emph{sur-apprentissage}, sujet central du chapitre~1.
+  \item Pour $n \geq 4$, le texte généré commence souvent de façon
+  plausible, puis dégénère brutalement en une suite de caractères
+  sans structure. Expliquer pourquoi, en examinant ce que vaut
+  $q(\cdot \mid c)$ lorsque le contexte $c$ n'a jamais été observé.
+  Pourquoi le phénomène s'auto-entretient-il ? (Le chapitre~4
+  présente le remède classique, le \emph{repli} vers des contextes
+  plus courts.)
+  \item Faire varier la constante \texttt{LISSAGE} (paramètre
+  $\alpha$). Quelle valeur minimise l'entropie de test pour $n = 4$ ?
+  Pourquoi une valeur trop grande et une valeur trop petite sont-elles
+  toutes deux mauvaises ?
+  \item Relancer le script sur un corpus beaucoup plus grand, par
+  exemple un roman du domaine public au format texte. Pour quelle
+  valeur de $n$ le minimum de l'entropie de test est-il maintenant
+  atteint ?
+\end{enumerate}
+
+\subsection*{Partie PyTorch}
+Le script \texttt{shannon\_torch.py} refait le modèle bigramme avec des
+tenseurs PyTorch. Il compte les paires avec \texttt{torch.bincount} et
+échantillonne avec \texttt{torch.multinomial}. Vérifier que l'entropie
+de test obtenue est la même qu'en NumPy pour $n=2$. C'est une première
+prise en main de l'outil, qui servira à partir du chapitre~1.
+\end{tp}
+
+% ----------------------------------------------------------------------
+\section{Pour aller plus loin}
+
+\begin{itemize}
+  \item L'article de Shannon~\cite{shannon1948} reste d'une grande
+  lisibilité. Ses sections 3 et 6 contiennent les approximations de
+  l'anglais par $n$-grammes et la définition de l'entropie. Son
+  article de 1951~\cite{shannon1951} décrit le jeu de prédiction.
+  \item Pour un panorama du domaine, le premier chapitre de
+  \cite{prince2023} (gratuit en ligne) et celui de \cite{bishop2024}
+  sont d'excellentes introductions. Le chapitre~3 de
+  \cite{jurafsky2025} traite des modèles $n$-grammes.
+  \item En français, \cite{azencott2018} est une introduction claire
+  à l'apprentissage automatique classique.
+  \item L'article de Turing~\cite{turing1950} se lit encore avec
+  profit. Il anticipe la plupart des objections modernes à l'idée de
+  machine intelligente.
+\end{itemize}
+
+\affichercorriges

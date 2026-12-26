@@ -1,0 +1,11 @@
+# Compilation LaTeX
+build/
+*.aux
+*.log
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+# Python
+.venv/
+__pycache__/
+*.pyc

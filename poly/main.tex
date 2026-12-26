@@ -1,0 +1,40 @@
+\documentclass[11pt,a4paper,twoside,openany]{book}
+\usepackage{coursia}
+\addbibresource{biblio.bib}
+
+% Pour ne compiler qu'un chapitre :  \includeonly{chapitres/ch00}
+% \includeonly{chapitres/ch00}
+
+\hypersetup{pdftitle={Comprendre les modèles de langage},
+  pdfauthor={Auto-formation IA}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- Page de titre
+\begin{titlepage}
+  \color{ciaBleu}
+  \vspace*{5cm}
+  \noindent\rule{\linewidth}{1.5pt}\par\vspace{1.2em}
+  {\Huge\bfseries Comprendre les modèles de langage\par}
+  \vspace{0.8em}
+  {\Large De l'apprentissage statistique aux assistants et aux agents\par}
+  \vspace{1.2em}
+  \noindent\rule{\linewidth}{0.6pt}\par
+  \vspace{2em}
+  {\large\color{ciaGris} Cours de niveau agrégation de mathématiques,\\
+    avec rappels, démonstrations, exercices corrigés et travaux pratiques\par}
+  \vfill
+  {\color{ciaGris} Version de travail — \today\par}
+\end{titlepage}
+
+\frontmatter
+\tableofcontents
+
+\mainmatter
+\setcounter{chapter}{-1}
+\include{chapitres/ch00}
+
+\backmatter
+\printbibliography[heading=bibintoc,title={Bibliographie}]
+
+\end{document}
