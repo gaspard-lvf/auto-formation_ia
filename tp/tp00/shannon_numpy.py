@@ -1,7 +1,7 @@
 """TP 0 — Le jeu de Shannon : un modèle de langage par n-grammes de caractères (NumPy).
 
 Usage :
-    python3 shannon_numpy.py                  # corpus par défaut : le texte du polycopié
+    python3 shannon_numpy.py                  # corpus par défaut : le texte du chapitre 0
     python3 shannon_numpy.py mon_texte.txt    # n'importe quel fichier texte UTF-8
 
 Le script :
@@ -22,7 +22,7 @@ import numpy as np
 
 RACINE = Path(__file__).resolve().parents[2]
 ALPHABET = "abcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûœ ,.'"
-LISSAGE = 0.1   # paramètre alpha du lissage additif (question 4 du TP)
+LISSAGE = 0.1    # paramètre alpha du lissage additif (question 4 du TP)
 
 
 # ----------------------------------------------------------------- 1. Corpus
@@ -31,9 +31,10 @@ def lire_corpus(chemin=None):
     if chemin is not None:
         texte = Path(chemin).read_text(encoding="utf-8")
     else:
-        # Par défaut : les sources LaTeX du polycopié, débarrassées des commandes.
-        fichiers = sorted((RACINE / "poly" / "chapitres").glob("*.tex"))
-        texte = "\n".join(f.read_text(encoding="utf-8") for f in fichiers)
+        # Par défaut : la source LaTeX du chapitre 0, débarrassée des commandes.
+        # (Un seul chapitre, pour que les résultats ne changent pas quand le
+        # polycopié s'allonge.)
+        texte = (RACINE / "corpus" / "les_miserables.txt").read_text(encoding="utf-8")
         texte = re.sub(r"%.*", " ", texte)                 # commentaires
         texte = re.sub(r"\$[^$]*\$", " ", texte)           # mathématiques en ligne
         texte = re.sub(r"\\[a-zA-Z@]+\*?", " ", texte)     # commandes
@@ -44,6 +45,7 @@ def lire_corpus(chemin=None):
 
 
 # ----------------------------------------------------------------- 2. Comptage
+# <comptage>
 def coder(fenetres, k):
     """Code chaque ligne (a_1, ..., a_m) de fenetres par l'entier
     a_1 k^(m-1) + ... + a_m (écriture en base k)."""
@@ -60,8 +62,10 @@ def compter(indices, n, k):
     contextes, n_ctx = np.unique(codes // k, return_counts=True)
     return dict(n=n, k=k, ngrammes=ngrammes, n_ngr=n_ngr,
                 contextes=contextes, n_ctx=n_ctx)
+# </comptage>
 
 
+# <proba>
 def effectif(cles, effectifs, requetes):
     """Effectif de chaque requête dans la table triée (cles, effectifs),
     0 si absente : recherche dichotomique vectorisée."""
@@ -77,6 +81,7 @@ def proba(modele, ctx, v, lissage=None):
     n_cv = effectif(modele["ngrammes"], modele["n_ngr"], ctx * k + v)
     n_c = effectif(modele["contextes"], modele["n_ctx"], ctx)
     return (n_cv + lissage) / (n_c + k * lissage)
+# </proba>
 
 
 # ----------------------------------------------------------------- 3. Génération
@@ -93,12 +98,14 @@ def generer(modele, longueur, rng, debut):
 
 
 # ----------------------------------------------------------------- 4. Évaluation
+# <entropie>
 def entropie_croisee(modele, indices):
     """-(1/T) * somme des log2 q(x_t | contexte), en bits par caractère."""
     n, k = modele["n"], modele["k"]
     fenetres = np.lib.stride_tricks.sliding_window_view(indices, n)
     ctx = coder(fenetres[:, :-1], k)
     return -np.mean(np.log2(proba(modele, ctx, fenetres[:, -1])))
+# </entropie>
 
 
 def main():

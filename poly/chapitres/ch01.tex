@@ -1,0 +1,1512 @@
+% ======================================================================
+%  Chapitre 1 — Le cadre de l'apprentissage statistique
+% ======================================================================
+\chapter{Le cadre de l'apprentissage statistique}\label{ch:apprentissage}
+
+Ce chapitre formalise l'idée d'\enquote{apprendre à partir
+d'exemples}. Il le fait sur les deux modèles les plus simples, qui
+sont aussi les briques de base de tout le reste du cours :
+\begin{itemize}
+  \item la \textbf{régression linéaire}, où tout se calcule
+  explicitement grâce à la géométrie euclidienne ;
+  \item la \textbf{régression logistique}, binaire puis multinomiale
+  (softmax).
+\end{itemize}
+Le second modèle mérite une attention particulière. La dernière couche
+d'un grand modèle de langage est exactement une régression logistique
+multinomiale, à $\abs{\V}$ classes, dont les variables explicatives
+sont produites par le reste du réseau.
+
+Le chapitre installe aussi les deux questions qui reviendront sans
+cesse. La première est \emph{que faut-il minimiser ?} Le maximum de
+vraisemblance y répond et justifie l'entropie croisée utilisée pour
+entraîner les modèles de langage. La seconde est \emph{pourquoi ce qui
+marche sur les données d'entraînement marcherait-il sur des données
+nouvelles ?} C'est la question de la généralisation : compromis
+biais-variance, régularisation et bornes de concentration.
+
+% ----------------------------------------------------------------------
+\section{Données, prédicteurs, pertes et risques}\label{sec:cadre}
+
+\subsection{Le problème d'apprentissage supervisé}
+
+\begin{definition}[apprentissage supervisé]\label{def:apprentissage}
+  On se donne un ensemble $\mathcal{X}$ d'\emph{entrées}, un ensemble
+  $\mathcal{Y}$ de \emph{sorties} et une loi de probabilité $\mathcal{D}$
+  sur $\mathcal{X} \times \mathcal{Y}$, \emph{inconnue}. On observe un
+  \emph{échantillon d'apprentissage}
+  \[
+    S = \bigl((x_1, y_1), \dots, (x_n, y_n)\bigr),
+  \]
+  réalisation de $n$ couples aléatoires $(X_i, Y_i)$ indépendants et de
+  même loi $\mathcal{D}$. Le but est de construire, à partir de $S$
+  seulement, un \emph{prédicteur} $h : \mathcal{X} \to \mathcal{Y}'$ qui
+  se comporte bien sur un \emph{nouveau} couple $(X, Y)$ de loi
+  $\mathcal{D}$, indépendant de $S$.
+\end{definition}
+
+L'ensemble $\mathcal{Y}'$ des prédictions n'est pas toujours
+$\mathcal{Y}$. En classification, on préfère souvent prédire une
+\emph{loi} sur les classes plutôt qu'une classe : on prend alors
+$\mathcal{Y}' = \Delta(\mathcal{Y})$. C'est le cas d'un modèle de
+langage, qui prédit une loi sur le token suivant.
+
+\begin{exemple}[trois situations types]
+  \begin{enumerate}[(a)]
+    \item \emph{Régression} : $\mathcal{X} = \R^d$, $\mathcal{Y} = \R$.
+    Par exemple, prédire la note d'un élève à l'examen à partir de ses
+    $d$ notes de l'année.
+    \item \emph{Classification binaire} : $\mathcal{Y} = \{0, 1\}$, par
+    exemple courriel légitime ou indésirable.
+    \item \emph{Prédiction du token suivant} : $\mathcal{X} = \V^*$
+    (les préfixes), $\mathcal{Y} = \V$ et $\mathcal{Y}' = \Delta(\V)$.
+    Les couples $(x_{<t}, x_t)$ sont extraits des textes du corpus.
+    Ils ne sont pas indépendants, mais le cadre ci-dessus reste le
+    bon guide.
+  \end{enumerate}
+\end{exemple}
+
+\begin{definition}[perte, risque, risque empirique]\label{def:risque}
+  Une \emph{fonction de perte} est une application
+  $\ell : \mathcal{Y}' \times \mathcal{Y} \to [0, +\infty]$, où
+  $\ell(\hat y, y)$ mesure le coût de la prédiction $\hat y$ quand la
+  vraie sortie est $y$. Le \emph{risque} d'un prédicteur $h$ est
+  \[
+    \Risk(h) = \E\bigl[\ell(h(X), Y)\bigr], \qquad (X, Y) \sim \mathcal{D},
+  \]
+  et son \emph{risque empirique} sur l'échantillon $S$ est
+  \[
+    \widehat{\Risk}_S(h) = \frac1n \sum_{i=1}^{n} \ell(h(x_i), y_i).
+  \]
+\end{definition}
+
+Le risque est la quantité qui nous intéresse, mais il dépend de la loi
+inconnue $\mathcal{D}$. Le risque empirique est calculable, et c'est
+une estimation sans biais du risque \emph{pour un $h$ fixé à l'avance} :
+par linéarité de l'espérance, $\E[\widehat{\Risk}_S(h)] = \Risk(h)$.
+Toute la difficulté de la généralisation tient dans les mots \enquote{fixé
+à l'avance} (section~\ref{sec:generalisation}).
+
+\begin{exemple}[trois pertes usuelles]\label{ex:pertes}
+  \begin{itemize}
+    \item La \emph{perte quadratique} $\ell(\hat y, y) = (\hat y - y)^2$
+    sur $\R$.
+    \item La \emph{perte 0-1} $\ell(\hat y, y) = \mathbf{1}[\hat y \neq y]$
+    en classification. Son risque est la probabilité d'erreur.
+    \item La \emph{log-perte} (ou perte logarithmique)
+    $\ell(q, y) = -\log q(y)$ pour une prédiction $q \in \Delta(\mathcal{Y})$.
+    Elle vaut $0$ si la vraie classe reçoit la probabilité $1$, et
+    $+\infty$ si elle reçoit la probabilité $0$. C'est la perte de
+    l'objectif~\eqref{eq:objectif} du chapitre~0 : l'entraînement d'un
+    modèle de langage minimise un risque empirique pour la log-perte.
+  \end{itemize}
+\end{exemple}
+
+\subsection{Le meilleur prédicteur possible}
+
+Avant de chercher un prédicteur dans une famille particulière, on peut
+se demander quel est le meilleur prédicteur \emph{tout court}, si l'on
+connaissait $\mathcal{D}$. Sa forme dépend de la perte.
+
+\begin{rappel}[espérance conditionnelle][R3]
+  Soit $(X, Y)$ un couple aléatoire, avec $X$ à valeurs dans un ensemble
+  fini ou dénombrable, et $Y$ réelle de carré intégrable. On note
+  $\eta(x) = \E[Y \mid X = x]$ pour $\P(X = x) > 0$, et
+  $\E[Y \mid X] = \eta(X)$. Deux propriétés servent constamment :
+  \begin{itemize}
+    \item \emph{espérance totale} : $\E\bigl[\E[Y \mid X]\bigr] = \E[Y]$ ;
+    \item \emph{orthogonalité} : pour toute fonction $g$ telle que
+    $g(X)$ soit de carré intégrable,
+    $\E\bigl[(Y - \eta(X))\, g(X)\bigr] = 0$.
+  \end{itemize}
+  La seconde dit que $\eta(X)$ est la projection orthogonale de $Y$,
+  dans $L^2$, sur le sous-espace des variables de la forme $g(X)$.
+  Ces notions s'étendent à $X$ quelconque, mais nous n'en aurons pas
+  besoin.
+\end{rappel}
+
+\begin{proposition}[prédicteur de Bayes, perte quadratique]\label{prop:bayes-quadratique}
+  Sous les hypothèses du rappel, pour toute fonction
+  $h : \mathcal{X} \to \R$ telle que $h(X)$ soit de carré intégrable,
+  \[
+    \E\bigl[(h(X) - Y)^2\bigr]
+    = \E\bigl[(h(X) - \eta(X))^2\bigr] + \E\bigl[(\eta(X) - Y)^2\bigr].
+  \]
+  En particulier, le risque quadratique est minimal pour $h = \eta$,
+  et le risque minimal vaut $\E[\mathrm{Var}(Y \mid X)]$.
+\end{proposition}
+
+\begin{proof}
+  On écrit $h(X) - Y = (h(X) - \eta(X)) + (\eta(X) - Y)$ et on développe
+  le carré. Le double produit vaut
+  $-2\,\E\bigl[(Y - \eta(X))(h(X) - \eta(X))\bigr] = 0$, par la propriété
+  d'orthogonalité appliquée à $g = h - \eta$. Le premier terme est
+  positif, et nul pour $h = \eta$. Enfin,
+  $\E[(\eta(X) - Y)^2] = \E\bigl[\E[(Y - \eta(X))^2 \mid X]\bigr]
+  = \E[\mathrm{Var}(Y \mid X)]$, par espérance totale.
+\end{proof}
+
+Le risque minimal $\E[\mathrm{Var}(Y \mid X)]$ ne peut pas être
+battu : c'est la part \emph{irréductible} du hasard. Pour la log-perte,
+on obtient un énoncé analogue, qui repose sur une inégalité
+fondamentale.
+
+\begin{lemme}[inégalité de Gibbs \etoile]\label{lem:gibbs}
+  Soient $p, q$ deux lois sur un ensemble fini $E$. Alors
+  \[
+    -\sum_{e \in E} p(e) \log q(e) \;\geq\; -\sum_{e \in E} p(e) \log p(e),
+  \]
+  avec égalité si et seulement si $q = p$. On utilise les conventions
+  $0 \log 0 = 0$ et $-\log 0 = +\infty$.
+\end{lemme}
+
+\begin{proof}
+  Notons $E_+ = \{e : p(e) > 0\}$. Si $q(e) = 0$ pour un $e \in E_+$,
+  le membre de gauche vaut $+\infty$ et il n'y a rien à démontrer. Sinon,
+  on utilise l'inégalité $\log u \leq u - 1$ pour $u > 0$, avec égalité
+  si et seulement si $u = 1$ (concavité du logarithme) :
+  \[
+    \sum_{e \in E_+} p(e) \log \frac{q(e)}{p(e)}
+    \;\leq\; \sum_{e \in E_+} p(e) \Bigl(\frac{q(e)}{p(e)} - 1\Bigr)
+    = \sum_{e \in E_+} q(e) - 1 \;\leq\; 0.
+  \]
+  Le membre de gauche est la différence entre le membre de droite et le
+  membre de gauche de l'énoncé, d'où l'inégalité. L'égalité exige
+  $q(e) = p(e)$ pour tout $e \in E_+$ (cas d'égalité de
+  $\log u \leq u - 1$) et $\sum_{E_+} q = 1$, donc $q = 0$ hors de
+  $E_+$, c'est-à-dire $q = p$.
+\end{proof}
+
+La quantité $H(p) = -\sum_e p(e) \log p(e)$ est l'\emph{entropie} de
+$p$. La quantité $H(p, q) = -\sum_e p(e) \log q(e)$ est l'\emph{entropie
+croisée} de $q$ relativement à $p$. Leur différence,
+$\mathrm{KL}(p \,\|\, q) = H(p, q) - H(p) \geq 0$, est la
+\emph{divergence de Kullback--Leibler}. Le chapitre~4 étudiera ces
+objets en détail.
+
+\begin{proposition}[prédicteur de Bayes, log-perte \etoile]\label{prop:bayes-log}
+  Soit $(X, Y)$ un couple aléatoire, avec $X$ à valeurs dans un ensemble
+  fini ou dénombrable et $Y$ dans un ensemble fini $\mathcal{Y}$. Notons
+  $p(\cdot \mid x)$ la loi conditionnelle de $Y$ sachant $X = x$. Pour
+  tout prédicteur probabiliste $q : \mathcal{X} \to \Delta(\mathcal{Y})$,
+  \[
+    \E\bigl[-\log q(Y \mid X)\bigr] \;\geq\; \E\bigl[H(p(\cdot \mid X))\bigr],
+  \]
+  avec égalité pour $q = p$. Le meilleur prédicteur probabiliste est
+  donc la vraie loi conditionnelle, et le risque minimal est l'entropie
+  conditionnelle moyenne de $Y$ sachant $X$.
+\end{proposition}
+
+\begin{proof}
+  Par espérance totale,
+  $\E[-\log q(Y \mid X)] = \E\bigl[H\bigl(p(\cdot \mid X), q(\cdot \mid X)\bigr)\bigr]$.
+  Le lemme~\ref{lem:gibbs}, appliqué pour chaque valeur de $X$, donne
+  l'inégalité, et l'égalité pour $q = p$.
+\end{proof}
+
+\begin{intuition}[ce que cherche un modèle de langage]
+  Appliquée aux couples (préfixe, token suivant), la
+  proposition~\ref{prop:bayes-log} dit que le modèle de langage idéal,
+  pour la log-perte, est la \emph{vraie} loi conditionnelle du langage
+  humain. Sa perte n'est pas nulle : elle vaut l'entropie du langage,
+  c'est-à-dire l'incertitude qui subsiste même pour un prédicteur
+  parfait (quel mot choisira l'auteur ?). Les lois d'échelle du
+  chapitre~7 font apparaître explicitement ce plancher, appelé
+  \emph{perte irréductible}.
+\end{intuition}
+
+\subsection{Minimisation du risque empirique}
+
+Comme $\mathcal{D}$ est inconnue, on ne peut pas calculer le prédicteur
+de Bayes. La stratégie de base consiste à choisir une famille de
+prédicteurs et à y minimiser le risque empirique.
+
+\begin{definition}[minimisation du risque empirique]\label{def:erm}
+  Soit $\mathcal{H}$ un ensemble de prédicteurs, appelé \emph{classe
+  d'hypothèses} ou \emph{modèle}. Un \emph{minimiseur du risque
+  empirique} (en anglais ERM, \emph{empirical risk minimizer}) est un
+  élément
+  \[
+    \hat h_S \in \argmin_{h \in \mathcal{H}} \widehat{\Risk}_S(h),
+  \]
+  s'il en existe. Le plus souvent, $\mathcal{H} = \{h_\theta : \theta
+  \in \R^N\}$ est paramétrée, et l'on minimise
+  $\theta \mapsto \widehat{\Risk}_S(h_\theta)$.
+\end{definition}
+
+En notant $\Risk^*$ le risque du prédicteur de Bayes, l'excès de risque
+de $\hat h_S$ se décompose en deux termes :
+\begin{equation}\label{eq:approx-estim}
+  \Risk(\hat h_S) - \Risk^*
+  = \underbrace{\Bigl(\inf_{h \in \mathcal{H}} \Risk(h) - \Risk^*\Bigr)}_{\text{erreur d'approximation}}
+  + \underbrace{\Bigl(\Risk(\hat h_S) - \inf_{h \in \mathcal{H}} \Risk(h)\Bigr)}_{\text{erreur d'estimation}}.
+\end{equation}
+\begin{itemize}
+  \item L'\emph{erreur d'approximation} mesure ce que l'on perd en se
+  restreignant à $\mathcal{H}$. Elle diminue quand $\mathcal{H}$
+  grandit.
+  \item L'\emph{erreur d'estimation} mesure ce que l'on perd parce que
+  l'on ne dispose que de $n$ exemples. Elle augmente en général avec la
+  taille de $\mathcal{H}$ : plus la classe est riche, plus elle contient
+  de prédicteurs qui collent par hasard à l'échantillon.
+\end{itemize}
+Choisir $\mathcal{H}$, c'est arbitrer entre ces deux termes. Toute la
+section~\ref{sec:generalisation} y est consacrée.
+
+% ----------------------------------------------------------------------
+\section{Régression linéaire et moindres carrés}\label{sec:moindres-carres}
+
+\subsection{Le modèle}
+
+On prend $\mathcal{X} = \R^d$, $\mathcal{Y} = \R$, la perte quadratique
+et la classe des prédicteurs linéaires $h_w(x) = w\transp x$, avec
+$w \in \R^d$. Un terme constant s'obtient en ajoutant à chaque entrée
+une coordonnée égale à $1$. On range les entrées en lignes dans la
+\emph{matrice de plan} $X \in \R^{n \times d}$, dont la ligne $i$ est
+$x_i\transp$, et les sorties dans $y \in \R^n$. Le risque empirique
+s'écrit alors
+\[
+  \widehat{\Risk}_S(w) = \frac1n \sum_{i=1}^n (w\transp x_i - y_i)^2
+  = \frac1n \norm{Xw - y}^2 .
+\]
+
+\begin{exemple}[régression polynomiale]\label{ex:polynomiale}
+  Le modèle est linéaire \emph{en $w$}, pas forcément en l'entrée. Pour
+  $u \in \R$ et un degré $m$, on peut prendre
+  $x = (1, u, u^2, \dots, u^m) \in \R^{m+1}$ : le prédicteur
+  $h_w(u) = \sum_{j=0}^m w_j u^j$ est un polynôme de degré au plus $m$
+  en $u$. Les lignes de $X$ sont alors les $(1, u_i, \dots, u_i^m)$ :
+  c'est une matrice de Vandermonde. C'est le modèle du TP de ce
+  chapitre.
+\end{exemple}
+
+\subsection{Résolution géométrique}
+
+\begin{rappel}[projection orthogonale][R1]
+  Soit $F$ un sous-espace vectoriel de $\R^n$, muni du produit scalaire
+  usuel. Tout $y \in \R^n$ admet une unique \emph{projection orthogonale}
+  $p_F(y) \in F$, caractérisée par $y - p_F(y) \perp F$. C'est
+  l'unique point de $F$ le plus proche de $y$ : pour tout $v \in F$,
+  $\norm{y - v}^2 = \norm{y - p_F(y)}^2 + \norm{p_F(y) - v}^2$
+  (Pythagore). Pour une matrice $X$, on a
+  $(\operatorname{Im} X)^{\perp} = \ker X\transp$, car
+  $\scal{Xv}{u} = \scal{v}{X\transp u}$, et de même
+  $(\ker X)^\perp = \operatorname{Im} X\transp$.
+\end{rappel}
+
+\begin{theoreme}[moindres carrés \etoile]\label{thm:moindres-carres}
+  Soient $X \in \R^{n \times d}$ et $y \in \R^n$, et soit
+  $\hat y = p_{\operatorname{Im} X}(y)$ la projection orthogonale de $y$
+  sur l'image de $X$.
+  \begin{enumerate}[(i)]
+    \item Le minimum de $w \mapsto \norm{Xw - y}^2$ sur $\R^d$ est
+    atteint. Ses points de minimum sont exactement les solutions de
+    $Xw = \hat y$. Ils forment un sous-espace affine
+    $\hat w + \ker X$, où $\hat w$ est l'un d'eux.
+    \item Ce sont aussi exactement les solutions des \emph{équations
+    normales}
+    \[
+      X\transp X\, w = X\transp y .
+    \]
+    \item Le minimiseur est unique si et seulement si $X$ est de rang
+    $d$, autrement dit si ses colonnes sont linéairement indépendantes,
+    ce qui impose $n \geq d$. Il vaut alors
+    \[
+      \hat w = (X\transp X)^{-1} X\transp y .
+    \]
+  \end{enumerate}
+\end{theoreme}
+
+\begin{proof}
+  (i) Pour tout $w$, on décompose
+  $Xw - y = (Xw - \hat y) + (\hat y - y)$. Le premier vecteur est dans
+  $\operatorname{Im} X$ et le second lui est orthogonal, donc
+  \[
+    \norm{Xw - y}^2 = \norm{Xw - \hat y}^2 + \norm{\hat y - y}^2
+    \;\geq\; \norm{\hat y - y}^2,
+  \]
+  avec égalité si et seulement si $Xw = \hat y$. Comme
+  $\hat y \in \operatorname{Im} X$, cette équation a au moins une
+  solution $\hat w$, et ses solutions forment $\hat w + \ker X$.
+
+  (ii) Par la caractérisation de la projection, $Xw = \hat y$ équivaut
+  à : $Xw \in \operatorname{Im} X$ et $y - Xw \perp \operatorname{Im} X$.
+  La première condition est toujours vraie, et la seconde s'écrit
+  $y - Xw \in \ker X\transp$, c'est-à-dire $X\transp(y - Xw) = 0$.
+
+  (iii) D'après (i), l'unicité équivaut à $\ker X = \{0\}$, c'est-à-dire
+  à $\operatorname{rg} X = d$ par le théorème du rang. Montrons que
+  $\ker X\transp X = \ker X$. L'inclusion $\supseteq$ est claire. Si
+  $X\transp X w = 0$, alors $0 = w\transp X\transp X w = \norm{Xw}^2$,
+  donc $Xw = 0$. Ainsi $X\transp X$, carrée de taille $d$, est
+  inversible si et seulement si $\ker X = \{0\}$, et les équations
+  normales donnent alors la formule annoncée.
+\end{proof}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[scale=1.05, >=Stealth]
+    \fill[ciaBleu!8] (-0.5,-0.4) -- (4.6,-0.4) -- (5.8,1.5) -- (0.7,1.5) -- cycle;
+    \node[ciaBleu, font=\small] at (5.0,0.05) {$\operatorname{Im} X$};
+    \coordinate (O) at (0.9,0.3);
+    \coordinate (P) at (3.6,0.9);
+    \coordinate (Y) at (3.6,3.2);
+    \draw[->, thick] (O) -- (Y) node[above] {$y$};
+    \draw[->, thick, ciaBordeaux] (O) -- (P) node[below right] {$\hat y = X\hat w$};
+    \draw[dashed, thick] (Y) -- (P);
+    \draw ($(P)+(0,0.25)$) -- ++(-0.25,-0.055) -- ++(0,-0.25);
+    \node[font=\small, right] at (3.65,2.1) {$y - X\hat w \perp \operatorname{Im} X$};
+    \draw[->, thick, ciaGris] (O) -- (2.0,1.1) node[above left, font=\small] {$Xw$};
+    \fill (O) circle (1.2pt) node[below left, font=\small] {$0$};
+  \end{tikzpicture}
+  \caption{Les moindres carrés comme projection orthogonale :
+    $X\hat w$ est le point de $\operatorname{Im} X$ le plus proche de $y$.
+    Les équations normales expriment l'orthogonalité du résidu.}
+  \label{fig:projection}
+\end{figure}
+
+\begin{remarque}[calcul numérique]\label{rem:numerique}
+  On n'inverse jamais $X\transp X$ en pratique. Son conditionnement est
+  le \emph{carré} de celui de $X$, ce qui amplifie les erreurs
+  d'arrondi. Les bibliothèques passent par une factorisation $QR$ ou par
+  la décomposition en valeurs singulières de $X$ : c'est ce que fait
+  \texttt{np.linalg.lstsq} dans le TP.
+\end{remarque}
+
+\subsection{Le cas non unique : solution de norme minimale}
+
+Quand $X$ n'est pas de rang $d$, en particulier quand il y a plus de
+paramètres que d'exemples ($d > n$), il y a une infinité de
+minimiseurs. Un choix canonique s'impose.
+
+\begin{proposition}[solution de norme minimale]\label{prop:norme-minimale}
+  Parmi les minimiseurs de $\norm{Xw - y}^2$, il en existe un unique de
+  norme euclidienne minimale, noté $w^+ = X^+ y$. C'est l'unique
+  minimiseur qui appartient à $(\ker X)^\perp = \operatorname{Im} X\transp$.
+  L'application $y \mapsto X^+ y$ est linéaire. La matrice $X^+$
+  s'appelle la \emph{pseudo-inverse} (de Moore--Penrose) de $X$.
+\end{proposition}
+
+\begin{proof}
+  L'ensemble des minimiseurs est le sous-espace affine
+  $A = \hat w + \ker X$ (théorème~\ref{thm:moindres-carres}). Décomposons
+  $\hat w = a + b$ avec $a \in \ker X$ et $b \in (\ker X)^\perp$. Pour
+  $w = \hat w + k \in A$, avec $k \in \ker X$, on a
+  $w = b + (a + k)$ avec $a + k \in \ker X$, donc
+  $\norm{w}^2 = \norm{b}^2 + \norm{a + k}^2 \geq \norm{b}^2$, avec
+  égalité si et seulement si $k = -a$. Le point $w^+ = b$ est donc
+  l'unique minimiseur de norme minimale, et c'est l'unique point de $A$
+  dans $(\ker X)^\perp$. Pour la linéarité, si $w_1^+$ et $w_2^+$
+  correspondent à $y_1$ et $y_2$, alors $\lambda w_1^+ + w_2^+$ vérifie
+  les équations normales pour $\lambda y_1 + y_2$ et appartient à
+  $(\ker X)^\perp$ : par unicité, c'est $(\lambda y_1 + y_2)^+$.
+\end{proof}
+
+L'exercice~\ref{ex:ridge-svd} donne l'expression de $X^+$ à l'aide de
+la décomposition en valeurs singulières. On verra au chapitre~2 un fait
+remarquable : la descente de gradient initialisée en $0$ converge
+précisément vers $w^+$. Quand le problème a une infinité de solutions,
+l'algorithme d'optimisation \emph{choisit} donc l'une d'entre elles.
+Ce \enquote{biais implicite} joue un rôle important dans la
+compréhension des réseaux surparamétrés.
+
+\begin{remarque}[gradient]\label{rem:gradient-mc}
+  En développant
+  $\norm{X(w + u) - y}^2 = \norm{Xw - y}^2 + 2\scal{X\transp(Xw - y)}{u} + \norm{Xu}^2$,
+  on lit le gradient et la hessienne du risque empirique :
+  \[
+    \nabla \widehat{\Risk}_S(w) = \frac2n X\transp (Xw - y),
+    \qquad
+    \nabla^2 \widehat{\Risk}_S(w) = \frac2n X\transp X \succeq 0 .
+  \]
+  Les équations normales s'écrivent donc $\nabla \widehat{\Risk}_S(w) = 0$.
+  La hessienne est positive, donc le risque empirique est convexe
+  (chapitre~2).
+\end{remarque}
+
+% ----------------------------------------------------------------------
+\section{Le point de vue probabiliste : maximum de vraisemblance}\label{sec:vraisemblance}
+
+D'où viennent la perte quadratique et la log-perte ? Le principe du
+maximum de vraisemblance répond aux deux questions à la fois. On
+modélise la loi de $Y$ sachant $X$ par une famille paramétrée, puis on
+choisit le paramètre qui rend les observations les plus probables.
+
+\begin{rappel}[maximum de vraisemblance][R3]
+  Soit $\{q_\theta(\cdot \mid x)\}_\theta$ une famille de lois (ou de
+  densités) conditionnelles pour $Y$ sachant $X = x$. La
+  \emph{vraisemblance conditionnelle} de $\theta$ au vu de l'échantillon
+  est $L(\theta) = \prod_{i=1}^n q_\theta(y_i \mid x_i)$. Par
+  indépendance des couples, c'est la probabilité (ou la densité) des
+  sorties observées sachant les entrées. Un \emph{estimateur du maximum
+  de vraisemblance} maximise $L$, ou de façon équivalente la
+  \emph{log-vraisemblance} $\log L(\theta) = \sum_i \log q_\theta(y_i \mid x_i)$.
+\end{rappel}
+
+\begin{proposition}[bruit gaussien et moindres carrés \etoile]\label{prop:mv-gaussien}
+  Supposons que, sachant $X = x$, la sortie suive la loi normale
+  $\mathcal{N}(w\transp x, \sigma^2)$, avec $\sigma > 0$ fixé. Autrement
+  dit, $Y = w\transp X + \varepsilon$ avec $\varepsilon \sim \mathcal{N}(0,
+  \sigma^2)$ indépendant de $X$. Alors les estimateurs du maximum de
+  vraisemblance de $w$ sont exactement les minimiseurs des moindres
+  carrés.
+\end{proposition}
+
+\begin{proof}
+  La densité de $\mathcal{N}(m, \sigma^2)$ est
+  $t \mapsto (2\pi\sigma^2)^{-1/2} e^{-(t - m)^2 / (2\sigma^2)}$. Donc
+  \[
+    \log L(w) = -\frac n2 \log(2\pi\sigma^2)
+      - \frac{1}{2\sigma^2} \sum_{i=1}^n (y_i - w\transp x_i)^2 .
+  \]
+  Le premier terme ne dépend pas de $w$, et le second est
+  $-\frac{1}{2\sigma^2} \norm{Xw - y}^2$. Maximiser $\log L$ revient
+  donc à minimiser $\norm{Xw - y}^2$.
+\end{proof}
+
+\begin{proposition}[log-vraisemblance et entropie croisée \etoile]\label{prop:mv-entropie}
+  Pour une famille de lois conditionnelles $q_\theta(\cdot \mid x)$ sur
+  un ensemble fini $\mathcal{Y}$,
+  \[
+    -\frac1n \log L(\theta) = \frac1n \sum_{i=1}^n -\log q_\theta(y_i \mid x_i)
+    = \widehat{\Risk}_S(q_\theta) \quad \text{pour la log-perte.}
+  \]
+  Maximiser la vraisemblance revient donc à minimiser le risque
+  empirique pour la log-perte, appelé aussi \emph{entropie croisée
+  empirique}.
+\end{proposition}
+
+\begin{proof}
+  C'est la définition de $L$ et de la log-perte.
+\end{proof}
+
+L'énoncé est trivial, mais sa portée ne l'est pas. Il montre que
+l'objectif d'entraînement des modèles de langage~\eqref{eq:objectif}
+n'est pas un choix arbitraire : c'est le maximum de vraisemblance du
+corpus pour le modèle autorégressif $P_{q_\theta}$. Pour un texte, en
+effet, $\log P_{q_\theta}(x) = \sum_t \log q_\theta(x_t \mid x_{<t})$
+(proposition~\ref{prop:factorisation}). La proposition~\ref{prop:bayes-log}
+précise ce que vise cette minimisation : la vraie loi conditionnelle.
+
+% ----------------------------------------------------------------------
+\section{Régression logistique}\label{sec:logistique}
+
+\subsection{Le cas binaire}
+
+Pour $\mathcal{Y} = \{0, 1\}$, on modélise la probabilité de la classe $1$
+par
+\[
+  q_w(1 \mid x) = \sigma(w\transp x), \qquad
+  \sigma(t) = \frac{1}{1 + e^{-t}},
+\]
+où $\sigma$ est la \emph{sigmoïde}, déjà rencontrée comme cas $k = 2$
+de softmax (exemple~\ref{ex:softmax-sigmoide}). Le nombre
+$t = w\transp x$ est le logit de la classe $1$ par rapport à la classe
+$0$ : $\log \frac{q_w(1 \mid x)}{q_w(0 \mid x)} = t$.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.48\linewidth, height=5cm, xmin=-6, xmax=6, ymin=0, ymax=1.05,
+        axis lines=left, xlabel={$t$}, samples=100, domain=-6:6, ytick={0,0.25,0.5,1},
+        yticklabels={$0$,$0{,}25$,$0{,}5$,$1$},
+        legend style={draw=none, fill=none, font=\footnotesize, at={(0.03,0.97)}, anchor=north west},
+        tick label style={font=\footnotesize}]
+      \addplot[thick, ciaBleu] {1/(1+exp(-x))};
+      \addlegendentry{$\sigma(t)$}
+      \addplot[thick, dashed, ciaOrange] {1/(1+exp(-x))*(1-1/(1+exp(-x)))};
+      \addlegendentry{$\sigma'(t)$}
+    \end{axis}
+  \end{tikzpicture}\hfill
+  \begin{tikzpicture}
+    \begin{axis}[width=0.48\linewidth, height=5cm, xmin=-6, xmax=6, ymin=0, ymax=7.5,
+        axis lines=left, xlabel={$t$}, samples=100, domain=-6:6,
+        legend style={draw=none, fill=none, font=\footnotesize, at={(0.5,0.98)}, anchor=north},
+        tick label style={font=\footnotesize}]
+      \addplot[thick, ciaBordeaux] {ln(1+exp(-x))};
+      \addlegendentry{$\ell(t; 1) = \log(1 + e^{-t})$}
+      \addplot[thick, ciaVert] {ln(1+exp(x))};
+      \addlegendentry{$\ell(t; 0) = \log(1 + e^{t})$}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{À gauche, la sigmoïde et sa dérivée
+    $\sigma' = \sigma(1 - \sigma)$, maximale en $0$ où elle vaut $1/4$. À droite, la log-perte
+    en fonction du logit $t$, selon la vraie classe. Une prédiction
+    confiante et fausse coûte cher, de l'ordre de $\abs{t}$, tandis
+    qu'une prédiction confiante et juste ne coûte presque rien.}
+  \label{fig:sigmoide}
+\end{figure}
+
+\begin{proposition}[log-perte logistique]\label{prop:logistique}
+  Pour $t = w\transp x$ et $y \in \{0, 1\}$, la log-perte
+  $\ell(t; y) = -y \log \sigma(t) - (1 - y) \log(1 - \sigma(t))$ vérifie :
+  \begin{enumerate}[(i)]
+    \item $\ell(t; y) = \log(1 + e^{t}) - y t$ ;
+    \item $\dfrac{\partial \ell}{\partial t} = \sigma(t) - y$ et
+    $\dfrac{\partial^2 \ell}{\partial t^2} = \sigma(t)(1 - \sigma(t)) > 0$ ;
+    \item en fonction de $w$ : $\nabla_w \ell = (\sigma(w\transp x) - y)\, x$
+    et $\nabla_w^2 \ell = \sigma(w\transp x)(1 - \sigma(w\transp x))\, x x\transp \succeq 0$.
+  \end{enumerate}
+  En conséquence, le risque empirique
+  $\widehat{\Risk}_S(w) = \frac1n \sum_i \ell(w\transp x_i; y_i)$ est convexe,
+  de gradient $\frac1n X\transp(\sigma(Xw) - y)$, où $\sigma$ s'applique
+  coordonnée par coordonnée. Il est strictement convexe si $X$ est de
+  rang $d$.
+\end{proposition}
+
+\begin{proof}
+  (i) On a $\sigma(t) = \frac{e^t}{1 + e^t}$ et $1 - \sigma(t) =
+  \frac{1}{1 + e^t}$. Donc $-\log(1 - \sigma(t)) = \log(1 + e^t)$ et
+  $-\log \sigma(t) = \log(1 + e^t) - t$. En combinant :
+  $\ell(t; y) = y(\log(1 + e^t) - t) + (1 - y)\log(1 + e^t) = \log(1 + e^t) - yt$.
+
+  (ii) La dérivée de $\log(1 + e^t)$ est $\frac{e^t}{1 + e^t} = \sigma(t)$.
+  Et $\sigma'(t) = \frac{e^{-t}}{(1 + e^{-t})^2} = \sigma(t)(1 - \sigma(t))$.
+
+  (iii) Par composition avec l'application linéaire $w \mapsto w\transp x$,
+  dont le gradient est $x$ : $\nabla_w \ell = \ell'(t)\, x$ et
+  $\nabla^2_w \ell = \ell''(t)\, x x\transp$. La matrice $x x\transp$
+  est positive, car $u\transp x x\transp u = (x\transp u)^2 \geq 0$.
+
+  Pour le risque empirique, on somme. La hessienne vaut
+  $\frac1n X\transp D X$ avec $D = \operatorname{diag}(\sigma_i(1 - \sigma_i))$
+  à coefficients diagonaux strictement positifs. On a
+  $u\transp X\transp D X u = \sum_i \sigma_i(1 - \sigma_i)(x_i\transp u)^2$,
+  qui est nul si et seulement si $Xu = 0$. Si $X$ est de rang $d$, la
+  hessienne est donc définie positive en tout point, d'où la stricte
+  convexité.
+\end{proof}
+
+\begin{intuition}[le gradient comme correction d'erreur]
+  Le gradient $(\sigma(w\transp x) - y)\, x$ a une forme parlante : c'est
+  l'\emph{erreur de prédiction} $\sigma(w\transp x) - y \in\, ]-1, 1[$,
+  multipliée par l'entrée. Un pas de descente
+  $w \leftarrow w - \eta\,(\sigma(w\transp x) - y)\, x$ déplace $w$ dans
+  la direction de $x$ si l'exemple est de classe $1$ et sous-estimé, et
+  dans la direction opposée s'il est de classe $0$ et surestimé. Un
+  exemple déjà bien classé avec confiance ne bouge presque rien. Cette
+  forme \enquote{prédiction moins cible} se retrouvera pour softmax et,
+  à travers la rétropropagation, dans tout réseau entraîné avec la
+  log-perte.
+\end{intuition}
+
+La stricte convexité ne garantit pas l'existence d'un minimiseur. Le
+cas suivant se rencontre souvent en pratique.
+
+\begin{proposition}[données séparables]\label{prop:separable}
+  Supposons les données \emph{linéairement séparables} : il existe
+  $\bar w$ tel que $\bar w\transp x_i > 0$ si $y_i = 1$ et
+  $\bar w\transp x_i < 0$ si $y_i = 0$. Alors
+  $\inf_w \widehat{\Risk}_S(w) = 0$, et cette borne inférieure n'est pas
+  atteinte : la régression logistique n'a pas de minimiseur.
+\end{proposition}
+
+\begin{proof}
+  Posons $s_i = 2y_i - 1 \in \{-1, 1\}$. La proposition~\ref{prop:logistique}~(i)
+  donne $\ell(t; y_i) = \log(1 + e^{-s_i t})$, ce que l'on vérifie
+  séparément pour $y_i = 1$ et $y_i = 0$. L'hypothèse s'écrit
+  $m_i = s_i \bar w\transp x_i > 0$ pour tout $i$. Pour $c > 0$,
+  \[
+    \widehat{\Risk}_S(c \bar w) = \frac1n \sum_{i=1}^n \log(1 + e^{-c\, m_i})
+    \xrightarrow[c \to +\infty]{} 0 .
+  \]
+  Comme chaque terme $\log(1 + e^{-s_i t})$ est strictement positif,
+  $\widehat{\Risk}_S(w) > 0$ pour tout $w$ : l'infimum $0$ n'est pas
+  atteint.
+\end{proof}
+
+Sur des données séparables, la descente de gradient fait donc croître
+$\norm{w}$ indéfiniment, pour rendre les prédictions toujours plus
+confiantes. La régularisation (section~\ref{sec:ridge}) y remédie
+(exercice~\ref{ex:logistique-reg}).
+
+\subsection{Le cas multinomial : softmax}\label{sec:softmax-reg}
+
+Pour $K$ classes $\mathcal{Y} = \intervE{1}{K}$, on prend une matrice
+de poids $W \in \R^{K \times d}$. Le vecteur de logits $z = Wx \in \R^K$
+donne la loi prédite $q_W(\cdot \mid x) = \softmax(Wx)$ : c'est la
+\emph{régression logistique multinomiale}. La log-perte s'écrit
+\[
+  \ell(z; y) = -\log \softmax(z)_y = -z_y + \log \sum_{j=1}^K e^{z_j}.
+\]
+
+\begin{proposition}[gradient et hessienne de l'entropie croisée \etoile]\label{prop:grad-softmax}
+  Notons $p = \softmax(z)$ et $e_y$ le $y$-ième vecteur de la base
+  canonique de $\R^K$.
+  \begin{enumerate}[(i)]
+    \item $\nabla_z \ell = p - e_y$ : \enquote{prédiction moins cible}.
+    \item $\nabla_z^2 \ell = \operatorname{diag}(p) - p p\transp$. Pour
+    tout $v \in \R^K$, $v\transp (\operatorname{diag}(p) - pp\transp) v$
+    est la variance de $v_J$ lorsque $J$ suit la loi $p$. La hessienne
+    est donc positive et $\ell$ est convexe en $z$.
+    \item Pour $z = Wx$ : $\nabla_W \ell = (p - e_y)\, x\transp \in \R^{K \times d}$,
+    et $W \mapsto \ell(Wx; y)$ est convexe.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+  (i) On a $\frac{\partial}{\partial z_i} \log \sum_j e^{z_j} =
+  \frac{e^{z_i}}{\sum_j e^{z_j}} = p_i$ et
+  $\frac{\partial (-z_y)}{\partial z_i} = -\mathbf{1}[i = y]$.
+
+  (ii) On dérive $p_i = e^{z_i} / \sum_j e^{z_j}$ par rapport à $z_k$ :
+  $\frac{\partial p_i}{\partial z_k} = p_i \mathbf{1}[i = k] - p_i p_k$.
+  La matrice des $\frac{\partial^2 \ell}{\partial z_k \partial z_i} =
+  \frac{\partial p_i}{\partial z_k}$ est donc
+  $\operatorname{diag}(p) - pp\transp$. Enfin,
+  $v\transp(\operatorname{diag}(p) - pp\transp)v = \sum_i p_i v_i^2 -
+  \bigl(\sum_i p_i v_i\bigr)^2 = \E[v_J^2] - \E[v_J]^2 = \mathrm{Var}(v_J) \geq 0$.
+
+  (iii) L'application $W \mapsto Wx$ est linéaire, et une perturbation
+  $W + H$ change $z$ en $z + Hx$. Au premier ordre, $\ell$ varie de
+  $\scal{p - e_y}{Hx} = \sum_{i,j} (p - e_y)_i\, x_j\, H_{ij}$, ce qui
+  identifie le gradient $(p - e_y)\, x\transp$ pour le produit
+  scalaire $\scal{A}{B} = \sum_{i,j} A_{ij} B_{ij}$. La convexité se
+  conserve par composition avec une application linéaire.
+\end{proof}
+
+\begin{remarque}[non-identifiabilité]
+  D'après la proposition~\ref{prop:softmax}~(i), la perte ne change pas
+  si l'on ajoute une même constante à tous les logits. La hessienne
+  s'annule donc dans la direction $\mathbf{1}$, et la perte n'est
+  jamais strictement convexe en $z$ (exercice~\ref{ex:hessienne-softmax}).
+  Pour $K = 2$, fixer le logit de la classe $0$ à zéro redonne
+  exactement la régression logistique binaire, avec $t = z_1 - z_0$.
+\end{remarque}
+
+\begin{intuition}[la dernière couche d'un modèle de langage \etoile]
+  Un modèle de langage calcule, pour chaque position $t$, un vecteur
+  $h_t \in \R^d$ (sa \enquote{représentation} du préfixe), puis les
+  logits $z_t = W_U h_t \in \R^{\abs{\V}}$ avec une matrice
+  $W_U \in \R^{\abs{\V} \times d}$ dite de \emph{dé-plongement}. Sa loi
+  prédictive est $\softmax(z_t)$. Sa perte d'entraînement est
+  l'entropie croisée. \emph{La dernière couche d'un modèle de langage
+  est donc une régression logistique multinomiale à $\abs{\V}$ classes,
+  sur des variables explicatives $h_t$ elles-mêmes apprises.} Le
+  gradient $p - e_{x_t}$ de la proposition~\ref{prop:grad-softmax} est
+  le signal d'erreur qui, rétropropagé (chapitre~3), entraîne tout le
+  réseau.
+\end{intuition}
+
+% ----------------------------------------------------------------------
+\section{Généralisation}\label{sec:generalisation}
+
+\subsection{Sur-apprentissage}
+
+La figure~\ref{fig:ajustements} montre le phénomène central de ce
+chapitre, sur les données du TP : $n = 15$ points
+$(u_i, \sin(\pi u_i) + \varepsilon_i)$, avec un bruit
+$\varepsilon_i \sim \mathcal{N}(0; 0{,}3^2)$, ajustés par moindres
+carrés avec des polynômes de degré croissant.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.52\linewidth, height=6cm, xmin=-1, xmax=1, ymin=-2, ymax=2,
+        restrict y to domain=-4:4, unbounded coords=jump,
+        legend style={draw=none, font=\scriptsize, at={(0.5,1.02)}, anchor=south, legend columns=2},
+        tick label style={font=\footnotesize}, title style={font=\small}]
+      \addplot[thick, dashed, ciaGris] table[x=x, y=vraie] {figures/ch01-ajustements.dat};
+      \addlegendentry{$\sin(\pi u)$}
+      \addplot[thick, ciaVert] table[x=x, y=d1] {figures/ch01-ajustements.dat};
+      \addlegendentry{degré 1}
+      \addplot[thick, ciaBleu] table[x=x, y=d3] {figures/ch01-ajustements.dat};
+      \addlegendentry{degré 3}
+      \addplot[thick, ciaBordeaux] table[x=x, y=d14] {figures/ch01-ajustements.dat};
+      \addlegendentry{degré 14}
+      \addplot[only marks, mark=*, mark size=1.6pt, black] table[x=x, y=y] {figures/ch01-points.dat};
+    \end{axis}
+  \end{tikzpicture}\hfill
+  \begin{tikzpicture}
+    \begin{axis}[width=0.46\linewidth, height=6cm, ymode=log, xmin=0, xmax=14, ymin=3e-3, ymax=1e3,
+        restrict y to domain*=-7:8, xlabel={degré $m$}, xtick={0,2,...,14},
+        legend style={draw=none, font=\scriptsize, at={(0.03,0.97)}, anchor=north west},
+        tick label style={font=\footnotesize}, label style={font=\small}]
+      \addplot[thick, mark=*, mark size=1.2pt, ciaBleu] table[x=degre, y=appr] {figures/ch01-erreurs.dat};
+      \addlegendentry{erreur d'apprentissage}
+      \addplot[thick, mark=square*, mark size=1.2pt, ciaBordeaux] table[x=degre, y=test] {figures/ch01-erreurs.dat};
+      \addlegendentry{erreur de test}
+      \addplot[thin, dashed, ciaGris, domain=0:14] {0.09};
+      \addlegendentry{$\sigma^2 = 0{,}09$}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Sur-apprentissage en régression polynomiale ($n = 15$).
+    À gauche, les ajustements de degrés 1, 3 et 14 (ce dernier
+    interpole les 15 points). À droite, les erreurs quadratiques moyennes
+    d'apprentissage et de test (sur \num{2000} nouveaux points) en
+    fonction du degré, en échelle logarithmique. Au-delà du degré~11,
+    l'erreur de test sort du cadre : elle atteint environ \num{3e7} en
+    degré 14. Figures produites par le TP~1.}
+  \label{fig:ajustements}
+\end{figure}
+
+On observe trois régimes :
+\begin{itemize}
+  \item en degré $0$ ou $1$, le modèle est trop pauvre pour représenter
+  une sinusoïde. Les deux erreurs sont grandes : c'est le
+  \emph{sous-apprentissage}, dominé par l'erreur d'approximation ;
+  \item vers les degrés $3$ à $5$, l'erreur de test est minimale,
+  autour de $0{,}15$ ;
+  \item au-delà, l'erreur d'apprentissage continue de baisser jusqu'à
+  $0$ (en degré $14$, le polynôme passe par les $15$ points), tandis que
+  l'erreur de test explose. Le modèle apprend le \emph{bruit} de
+  l'échantillon : c'est le \emph{sur-apprentissage}, dominé par
+  l'erreur d'estimation.
+\end{itemize}
+L'erreur d'apprentissage est donc un indicateur trompeur, toujours trop
+optimiste. La décomposition suivante explique la forme en
+\enquote{U} de l'erreur de test.
+
+\subsection{Décomposition biais-variance}
+
+\begin{theoreme}[décomposition biais-variance]\label{thm:biais-variance}
+  Fixons une entrée $x$. Supposons $Y = f(x) + \varepsilon$, avec
+  $\E[\varepsilon] = 0$ et $\mathrm{Var}(\varepsilon) = \sigma^2$. Soit
+  $\hat f_S$ un prédicteur construit à partir d'un échantillon aléatoire
+  $S$ indépendant de $\varepsilon$, avec $\hat f_S(x)$ de carré
+  intégrable. Alors
+  \[
+    \E\bigl[(Y - \hat f_S(x))^2\bigr]
+    = \underbrace{\sigma^2}_{\text{bruit}}
+    + \underbrace{\bigl(f(x) - \E[\hat f_S(x)]\bigr)^2}_{\text{biais}^2}
+    + \underbrace{\mathrm{Var}\bigl(\hat f_S(x)\bigr)}_{\text{variance}},
+  \]
+  où l'espérance porte à la fois sur $S$ et sur $\varepsilon$.
+\end{theoreme}
+
+\begin{proof}
+  Notons $m = \E[\hat f_S(x)]$. On écrit
+  \[
+    Y - \hat f_S(x) = \varepsilon + (f(x) - m) + (m - \hat f_S(x)).
+  \]
+  En développant le carré, on obtient trois carrés et trois doubles
+  produits. Les espérances des carrés sont $\sigma^2$, $(f(x) - m)^2$
+  et $\mathrm{Var}(\hat f_S(x))$. Les doubles produits ont une
+  espérance nulle :
+  \begin{itemize}
+    \item $\E[\varepsilon (f(x) - m)] = (f(x) - m)\E[\varepsilon] = 0$ ;
+    \item $\E[\varepsilon (m - \hat f_S(x))] = \E[\varepsilon]\,\E[m - \hat f_S(x)] = 0$,
+    par indépendance ;
+    \item $\E[(f(x) - m)(m - \hat f_S(x))] = (f(x) - m)(m - m) = 0$.
+  \end{itemize}
+\end{proof}
+
+\begin{itemize}
+  \item Le \textbf{biais} mesure l'écart entre la prédiction
+  \emph{moyenne}, sur tous les échantillons possibles, et la vérité. Il
+  est grand pour un modèle trop rigide (la droite face à une sinusoïde).
+  \item La \textbf{variance} mesure la sensibilité de la prédiction à
+  l'échantillon particulier. Elle est grande pour un modèle trop souple
+  (le polynôme de degré~14, qui change du tout au tout si l'on déplace
+  un point).
+\end{itemize}
+Pour les moindres carrés, on peut calculer exactement ces quantités
+quand le modèle est correct.
+
+\begin{proposition}[moindres carrés en plan fixe]\label{prop:plan-fixe}
+  Soit $X \in \R^{n \times d}$ une matrice \emph{déterministe} de rang
+  $d$. Supposons $y = Xw^* + \varepsilon$, où $\varepsilon \in \R^n$
+  est un vecteur aléatoire avec $\E[\varepsilon] = 0$ et
+  $\E[\varepsilon\varepsilon\transp] = \sigma^2 I_n$ (bruits centrés, non
+  corrélés, de même variance). Soit
+  $\hat w = (X\transp X)^{-1} X\transp y$. Alors :
+  \begin{enumerate}[(i)]
+    \item $\E[\hat w] = w^*$ : l'estimateur est sans biais, et sa
+    matrice de covariance est $\sigma^2 (X\transp X)^{-1}$ ;
+    \item l'erreur d'estimation moyenne sur les points du plan vaut
+    $\dfrac1n \E\norm{X\hat w - Xw^*}^2 = \sigma^2 \dfrac dn$ ;
+    \item l'erreur d'apprentissage moyenne vaut
+    $\dfrac1n \E\norm{X\hat w - y}^2 = \sigma^2 \Bigl(1 - \dfrac dn\Bigr)$.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+  Notons $P = X(X\transp X)^{-1}X\transp$. C'est la matrice de la
+  projection orthogonale sur $\operatorname{Im} X$ : elle est symétrique,
+  vérifie $P^2 = P$ et sa trace vaut son rang, $d$.
+
+  (i) On a $\hat w = (X\transp X)^{-1}X\transp(Xw^* + \varepsilon) = w^* +
+  (X\transp X)^{-1}X\transp \varepsilon$, d'où $\E[\hat w] = w^*$. Avec
+  $A = (X\transp X)^{-1}X\transp$, la covariance vaut
+  $A\,\E[\varepsilon\varepsilon\transp]A\transp = \sigma^2 A A\transp =
+  \sigma^2 (X\transp X)^{-1}$.
+
+  (ii) $X\hat w - Xw^* = XA\varepsilon = P\varepsilon$. Or, pour toute
+  matrice $M$ symétrique et idempotente,
+  $\E\norm{M\varepsilon}^2 = \E[\varepsilon\transp M \varepsilon] =
+  \E[\operatorname{tr}(M\varepsilon\varepsilon\transp)] =
+  \operatorname{tr}(M\,\E[\varepsilon\varepsilon\transp]) = \sigma^2 \operatorname{tr} M$.
+  Pour $M = P$, cela donne $\sigma^2 d$.
+
+  (iii) $y - X\hat w = (I - P)\varepsilon$, et $I - P$ est la projection
+  sur $(\operatorname{Im} X)^\perp$, de trace $n - d$ : le même calcul
+  donne $\sigma^2(n - d)$.
+\end{proof}
+
+\begin{remarque}[lecture de la proposition]\label{rem:optimisme}
+  Le point (ii) dit que chaque paramètre ajouté coûte $\sigma^2/n$ en
+  variance. Le point (iii) dit que l'erreur d'apprentissage sous-estime
+  le bruit $\sigma^2$, d'autant plus qu'il y a de paramètres. Elle
+  s'annule pour $d = n$, comme pour le polynôme de degré $14$ (soit
+  $d = 15$ coefficients pour $n = 15$ points). Sur de \emph{nouvelles}
+  observations aux mêmes entrées, l'erreur moyenne vaudrait
+  $\sigma^2(1 + d/n)$. L'écart entre erreur de test et erreur
+  d'apprentissage, $2\sigma^2 d/n$, est l'\emph{optimisme} de l'erreur
+  d'apprentissage.
+\end{remarque}
+
+\subsection{Régularisation : la régression ridge}\label{sec:ridge}
+
+Pour réduire la variance sans changer de modèle, on pénalise les
+paramètres de grande norme.
+
+\begin{proposition}[régression ridge]\label{prop:ridge}
+  Pour $\lambda > 0$, la fonction
+  \[
+    \widehat{\Risk}_\lambda(w) = \frac1n \norm{Xw - y}^2 + \lambda \norm{w}^2
+  \]
+  admet un unique minimiseur, quelle que soit la matrice $X$ :
+  \[
+    \hat w_\lambda = (X\transp X + n\lambda I_d)^{-1} X\transp y .
+  \]
+\end{proposition}
+
+\begin{proof}
+  La matrice $M = X\transp X + n\lambda I_d$ est symétrique définie
+  positive, car $u\transp M u = \norm{Xu}^2 + n\lambda\norm{u}^2 > 0$
+  pour $u \neq 0$. Elle est donc inversible. Posons
+  $\hat w_\lambda = M^{-1}X\transp y$. Comme $\widehat{\Risk}_\lambda$
+  est un polynôme de degré~$2$ en $w$, de hessienne $\frac2n M$ et de
+  gradient $\frac2n(Mw - X\transp y)$, la formule de Taylor est exacte à
+  l'ordre deux :
+  \[
+    \widehat{\Risk}_\lambda(w) = \widehat{\Risk}_\lambda(\hat w_\lambda)
+    + \frac1n (w - \hat w_\lambda)\transp M (w - \hat w_\lambda).
+  \]
+  Le terme du premier ordre est nul car le gradient s'annule en
+  $\hat w_\lambda$. Le dernier terme est strictement positif pour
+  $w \neq \hat w_\lambda$.
+\end{proof}
+
+L'exercice~\ref{ex:ridge-svd} montre comment ridge agit. Dans la base
+des vecteurs singuliers de $X$, il multiplie chaque composante de la
+solution des moindres carrés par un facteur $s_i^2/(s_i^2 + n\lambda)
+\in\, ]0, 1[$, d'autant plus petit que la valeur singulière $s_i$ est
+petite. Les directions mal déterminées par les données, qui sont aussi
+celles de grande variance, sont les plus atténuées. On \emph{accepte un
+biais pour réduire la variance} (voir aussi l'exercice~\ref{ex:retrecissement}).
+Dans le TP, ridge appliqué au polynôme de degré $14$, avec $\lambda$
+choisi par validation, ramène l'erreur de test de \num{3e7} à
+$0{,}16$, comparable au meilleur degré.
+
+\begin{proposition}[interprétation bayésienne \etoile]\label{prop:ridge-bayes}
+  Supposons, sachant $w$, les $y_i$ indépendants de lois
+  $\mathcal{N}(w\transp x_i, \sigma^2)$, et munissons $w$ de la loi
+  \emph{a priori} $\mathcal{N}(0, \tau^2 I_d)$. Alors le mode de la loi
+  \emph{a posteriori} de $w$ (estimateur MAP) est $\hat w_\lambda$ avec
+  $\lambda = \sigma^2 / (n\tau^2)$.
+\end{proposition}
+
+\begin{proof}
+  Par la formule de Bayes, la densité \emph{a posteriori} est
+  proportionnelle au produit de la vraisemblance et de la densité
+  \emph{a priori} :
+  \[
+    \pi(w \mid y) \propto \exp\Bigl(-\frac{\norm{Xw - y}^2}{2\sigma^2}\Bigr)
+    \exp\Bigl(-\frac{\norm{w}^2}{2\tau^2}\Bigr)
+    = \exp\Bigl(-\frac{n}{2\sigma^2}\Bigl[\frac1n\norm{Xw - y}^2
+      + \frac{\sigma^2}{n\tau^2}\norm{w}^2\Bigr]\Bigr).
+  \]
+  Maximiser cette densité revient à minimiser le crochet, qui est
+  $\widehat{\Risk}_\lambda(w)$ avec $\lambda = \sigma^2/(n\tau^2)$.
+\end{proof}
+
+La régularisation traduit donc une \emph{croyance a priori} : les
+paramètres sont probablement petits. Plus $\tau$ est petit (croyance
+forte) ou $n$ petit (peu de données), plus $\lambda$ est grand. Le
+lissage additif du TP~0 relève de la même logique, avec une loi a
+priori de Dirichlet sur les probabilités (chapitre~4). Dans
+l'entraînement des réseaux, la pénalité $\lambda\norm{\theta}^2$
+s'appelle \emph{décroissance des poids} (\emph{weight decay} ; voir
+AdamW au chapitre~2).
+
+\subsection{Validation}
+
+\begin{retenir}[apprentissage, validation, test]
+  Pour choisir un modèle ou un hyperparamètre (degré, $\lambda$,
+  architecture, nombre d'itérations) et en estimer honnêtement la
+  performance, on découpe les données en trois parties :
+  \begin{itemize}
+    \item l'\textbf{apprentissage}, pour ajuster les paramètres ;
+    \item la \textbf{validation}, pour comparer les choix
+    d'hyperparamètres ;
+    \item le \textbf{test}, utilisé \emph{une seule fois}, à la fin, pour
+    estimer le risque du modèle retenu.
+  \end{itemize}
+  Le test ne doit servir à aucun choix. Un hyperparamètre choisi en
+  regardant le test est \enquote{appris} sur le test, et l'estimation
+  devient optimiste. Quand les données sont rares, la
+  \emph{validation croisée} à $K$ blocs fait tourner le rôle de
+  validation entre $K$ parties et moyenne les $K$ erreurs.
+\end{retenir}
+
+Pour les modèles de langage, l'analogue de l'erreur de test est la
+perplexité sur des textes réservés. Le problème du test
+\enquote{contaminé} y est aigu : les questions des tests de référence
+publics finissent souvent dans les corpus d'entraînement, ce qui gonfle
+les scores (chapitre~9).
+
+\begin{remarque}[au-delà du \enquote{U} : la double descente]\label{rem:double-descente}
+  La courbe en U de la figure~\ref{fig:ajustements} n'est pas toute
+  l'histoire. Si l'on continue à augmenter le nombre de paramètres
+  au-delà du seuil d'interpolation $d = n$, en choisissant parmi les
+  solutions interpolantes celle de norme minimale
+  (proposition~\ref{prop:norme-minimale}), l'erreur de test peut
+  \emph{redescendre}. C'est le phénomène de \emph{double
+  descente}~\cite{belkin2019}. Les grands réseaux de neurones vivent
+  dans ce régime surparamétré, où la théorie classique de ce chapitre
+  ne suffit plus à expliquer leur bonne généralisation : c'est une
+  question de recherche active, évoquée au chapitre~9.
+\end{remarque}
+
+% ----------------------------------------------------------------------
+\section{Une première borne de généralisation}\label{sec:hoeffding}
+
+Peut-on \emph{garantir} que le risque empirique minimisé est proche du
+vrai risque ? Pour une classe finie de prédicteurs, la réponse est oui,
+grâce à une inégalité de concentration.
+
+\begin{lemme}[lemme de Hoeffding]\label{lem:hoeffding}
+  Soit $Z$ une variable aléatoire à valeurs dans $[a, b]$, avec
+  $\E[Z] = 0$. Pour tout $s \in \R$,
+  \[
+    \E\bigl[e^{sZ}\bigr] \leq \exp\Bigl(\frac{s^2 (b - a)^2}{8}\Bigr).
+  \]
+\end{lemme}
+
+\begin{proof}
+  Si $a = b$, alors $Z = 0$ et c'est évident. Sinon, $a \leq 0 \leq b$
+  car $\E[Z] = 0$. Par convexité de $z \mapsto e^{sz}$, pour
+  $z \in [a, b]$,
+  \[
+    e^{sz} \leq \frac{b - z}{b - a}\, e^{sa} + \frac{z - a}{b - a}\, e^{sb}.
+  \]
+  En prenant l'espérance et en utilisant $\E[Z] = 0$, on obtient
+  $\E[e^{sZ}] \leq (1 - \theta) e^{sa} + \theta e^{sb}$, avec
+  $\theta = \frac{-a}{b - a} \in [0, 1]$. Posons $u = s(b - a)$. Comme
+  $sa = -\theta u$, le majorant s'écrit $e^{\varphi(u)}$ avec
+  \[
+    \varphi(u) = -\theta u + \log\bigl(1 - \theta + \theta e^{u}\bigr).
+  \]
+  On a $\varphi(0) = 0$, puis
+  $\varphi'(u) = -\theta + \rho(u)$ avec
+  $\rho(u) = \frac{\theta e^u}{1 - \theta + \theta e^u} \in [0, 1]$,
+  donc $\varphi'(0) = 0$. Enfin, $\varphi''(u) = \rho(u)(1 - \rho(u))
+  \leq \frac14$. La formule de Taylor--Lagrange donne
+  $\varphi(u) \leq \frac{u^2}{8} = \frac{s^2(b - a)^2}{8}$.
+\end{proof}
+
+\begin{theoreme}[inégalité de Hoeffding]\label{thm:hoeffding}
+  Soient $Z_1, \dots, Z_n$ des variables aléatoires indépendantes à
+  valeurs dans $[a, b]$, et $\bar Z = \frac1n \sum_i Z_i$. Pour tout
+  $t > 0$,
+  \[
+    \P\bigl(\bar Z - \E[\bar Z] \geq t\bigr) \leq e^{-2nt^2/(b - a)^2}
+    \quad\text{et}\quad
+    \P\bigl(\abs{\bar Z - \E[\bar Z]} \geq t\bigr) \leq 2\, e^{-2nt^2/(b - a)^2}.
+  \]
+\end{theoreme}
+
+\begin{proof}
+  Soit $s > 0$. Par l'inégalité de Markov appliquée à la variable
+  positive $e^{s(\bar Z - \E \bar Z)}$, puis par indépendance,
+  \[
+    \P(\bar Z - \E\bar Z \geq t) \leq e^{-st}\, \E\bigl[e^{s(\bar Z - \E\bar Z)}\bigr]
+    = e^{-st} \prod_{i=1}^n \E\bigl[e^{\frac sn (Z_i - \E Z_i)}\bigr]
+    \leq e^{-st + \frac{s^2 (b - a)^2}{8n}}.
+  \]
+  La dernière inégalité vient du lemme~\ref{lem:hoeffding}, appliqué aux
+  variables centrées $Z_i - \E Z_i$, qui sont à valeurs dans un
+  intervalle de longueur $b - a$. Le choix $s = 4nt/(b - a)^2$ minimise
+  l'exposant et donne $e^{-2nt^2/(b-a)^2}$. On obtient la borne
+  bilatérale en appliquant la même borne aux $-Z_i$, puis en sommant.
+\end{proof}
+
+\begin{theoreme}[généralisation pour une classe finie]\label{thm:classe-finie}
+  Soit $\mathcal{H}$ une classe \emph{finie} de prédicteurs et $\ell$ une
+  perte à valeurs dans $[0, 1]$. Soit $\delta \in\, ]0, 1[$ et posons
+  \[
+    \varepsilon_n = \sqrt{\frac{\log(2\abs{\mathcal{H}}/\delta)}{2n}} .
+  \]
+  Avec probabilité au moins $1 - \delta$ sur le tirage de $S$, on a
+  simultanément, pour tout $h \in \mathcal{H}$,
+  $\abs{\Risk(h) - \widehat{\Risk}_S(h)} \leq \varepsilon_n$. Sur cet
+  événement, tout minimiseur du risque empirique $\hat h_S$ vérifie
+  \[
+    \Risk(\hat h_S) \leq \min_{h \in \mathcal{H}} \Risk(h) + 2\varepsilon_n .
+  \]
+\end{theoreme}
+
+\begin{proof}
+  Pour $h$ fixé, $\widehat{\Risk}_S(h)$ est la moyenne des $n$ variables
+  indépendantes $\ell(h(X_i), Y_i) \in [0, 1]$, d'espérance $\Risk(h)$.
+  Le théorème~\ref{thm:hoeffding} donne
+  $\P(\abs{\widehat{\Risk}_S(h) - \Risk(h)} > \varepsilon) \leq 2e^{-2n\varepsilon^2}$.
+  Par la borne de la réunion (sous-additivité de $\P$),
+  \[
+    \P\bigl(\exists h \in \mathcal{H} : \abs{\widehat{\Risk}_S(h) - \Risk(h)} > \varepsilon\bigr)
+    \leq 2\abs{\mathcal{H}}\, e^{-2n\varepsilon^2},
+  \]
+  qui vaut $\delta$ pour $\varepsilon = \varepsilon_n$. Sur l'événement
+  complémentaire, si $h^\star$ minimise $\Risk$ sur $\mathcal{H}$, on a
+  \[
+    \Risk(\hat h_S) \leq \widehat{\Risk}_S(\hat h_S) + \varepsilon_n
+    \leq \widehat{\Risk}_S(h^\star) + \varepsilon_n
+    \leq \Risk(h^\star) + 2\varepsilon_n ,
+  \]
+  la deuxième inégalité venant de la définition de $\hat h_S$.
+\end{proof}
+
+\begin{intuition}[pourquoi l'union ?]
+  Pour \emph{un} prédicteur fixé à l'avance, le risque empirique est un
+  bon estimateur du risque. Mais $\hat h_S$ n'est pas fixé à l'avance :
+  il est choisi \emph{parce qu'}il a un faible risque empirique. Parmi
+  beaucoup de candidats, certains ont un risque empirique faible par
+  pur hasard, et c'est eux que la minimisation risque de sélectionner.
+  La borne de la réunion paie ce prix de sélection. Il ne dépend que de
+  $\log\abs{\mathcal{H}}$, c'est-à-dire du nombre de bits nécessaires
+  pour désigner un élément de $\mathcal{H}$.
+\end{intuition}
+
+\begin{remarque}[et pour un réseau de neurones ?]\label{rem:borne-reseau}
+  Un réseau à $N$ paramètres stockés sur $32$ bits appartient à une
+  classe finie de cardinal au plus $2^{32N}$. Le
+  théorème~\ref{thm:classe-finie} donne alors
+  $\varepsilon_n \approx \sqrt{32 N \log 2 / (2n)} \approx \sqrt{11\, N/n}$.
+  La borne n'est informative que si $n$ est grand devant $N$. Pour un
+  modèle de langage entraîné selon la règle de Chinchilla, avec
+  $n \approx 20N$ tokens, elle donne $\varepsilon_n \approx 0{,}74$,
+  sans intérêt pour une perte à valeurs dans $[0, 1]$. Par ailleurs, les
+  tokens ne sont pas indépendants et la log-perte n'est pas bornée.
+  Cette théorie élémentaire ne rend donc pas compte du succès des grands
+  modèles. Elle en éclaire pourtant le principe, et elle sert
+  directement pour \emph{évaluer} un modèle sur un jeu de test
+  (exercice~\ref{ex:combien-test}).
+\end{remarque}
+
+\begin{enseigner}[ce chapitre au lycée et en post-bac]
+  \begin{itemize}
+    \item L'ajustement affine par moindres carrés, vu au lycée selon les
+    filières, est le théorème~\ref{thm:moindres-carres} en dimension
+    $d = 2$ (pente et ordonnée à l'origine). La
+    figure~\ref{fig:projection} en donne une lecture géométrique
+    accessible dès la première, avec le produit scalaire.
+    \item Le sur-apprentissage se montre très bien avec un tableur ou un
+    script de quelques lignes : on fait passer un polynôme par tous les
+    points (interpolation de Lagrange), puis on ajoute un point. La
+    comparaison \enquote{réviser en apprenant les corrigés par cœur
+    \emph{versus} comprendre la méthode} parle à tous les élèves.
+    \item En post-bac, la proposition~\ref{prop:plan-fixe} est un bel
+    exercice d'algèbre linéaire et de probabilités (trace d'un
+    projecteur, espérance d'une forme quadratique). Le
+    théorème~\ref{thm:hoeffding} complète utilement l'inégalité de
+    Bienaymé--Tchebychev, avec une décroissance exponentielle au lieu
+    d'une décroissance en $1/n$.
+    \item Pour des collègues, l'intuition sur la dernière couche d'un
+    modèle de langage montre que l'IA générative repose sur des
+    outils statistiques classiques : maximum de vraisemblance et
+    régression logistique.
+  \end{itemize}
+\end{enseigner}
+
+% ----------------------------------------------------------------------
+\section{Exercices}
+
+\begin{exercice}[prédicteur de Bayes pour la perte 0-1]\label{ex:bayes-01}
+  Soit $(X, Y)$ avec $X$ à valeurs dans un ensemble dénombrable et $Y$
+  dans un ensemble fini $\mathcal{Y}$. On note
+  $p(y \mid x) = \P(Y = y \mid X = x)$. Montrer que tout classifieur
+  $h^*$ vérifiant $h^*(x) \in \argmax_{y} p(y \mid x)$ minimise la
+  probabilité d'erreur $\P(h(X) \neq Y)$, et que le risque minimal vaut
+  $1 - \E[\max_y p(y \mid X)]$. Quel est l'analogue, pour un modèle de
+  langage, de ce classifieur ?
+\end{exercice}
+\begin{corrige}
+  Par espérance totale,
+  $\P(h(X) \neq Y) = 1 - \P(h(X) = Y) = 1 - \E\bigl[p(h(X) \mid X)\bigr]$.
+  Pour tout $x$, $p(h(x) \mid x) \leq \max_y p(y \mid x)$, avec égalité si
+  $h(x) = h^*(x)$. Donc $\P(h(X) \neq Y) \geq 1 - \E[\max_y p(y \mid X)]
+  = \P(h^*(X) \neq Y)$. Pour un modèle de langage, prédire le token le plus
+  probable sachant le préfixe, c'est le \emph{décodage glouton}
+  (exercice~\ref{ex:glouton}). Il est optimal pour la perte 0-1
+  \emph{token par token}, mais pas pour la probabilité de la phrase
+  entière, comme on l'a vu au chapitre~0.
+\end{corrige}
+
+\begin{exercice}[estimer la variance du bruit]\label{ex:variance-bruit}
+  On se place dans le modèle de la proposition~\ref{prop:mv-gaussien}, sur
+  un échantillon d'entrées $x_1, \dots, x_n$ formant une matrice $X$ de
+  rang $d$, avec cette fois $\sigma$ inconnu.
+  \begin{enumerate}
+    \item Montrer que l'estimateur du maximum de vraisemblance de
+    $(w, \sigma^2)$ est $(\hat w, \hat\sigma^2)$, où $\hat w$ est la
+    solution des moindres carrés et
+    $\hat\sigma^2 = \frac1n \norm{X\hat w - y}^2$.
+    \item À l'aide de la proposition~\ref{prop:plan-fixe}, calculer
+    $\E[\hat\sigma^2]$. En déduire un estimateur sans biais de
+    $\sigma^2$. Que se passe-t-il pour $d = n$ ?
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item On a $\log L(w, \sigma^2) = -\frac n2 \log(2\pi\sigma^2) -
+    \frac{F(w)}{2\sigma^2}$ avec $F(w) = \norm{Xw - y}^2$. Pour tout
+    $\sigma^2$, le maximum en $w$ est atteint en $\hat w$, qui ne dépend
+    pas de $\sigma^2$. Il reste à maximiser
+    $g(v) = -\frac n2 \log v - \frac{F(\hat w)}{2v}$ pour $v > 0$. On a
+    $g'(v) = -\frac{n}{2v} + \frac{F(\hat w)}{2v^2}$, qui est positif
+    pour $v < F(\hat w)/n$ et négatif ensuite. Le maximum est donc en
+    $\hat\sigma^2 = F(\hat w)/n$, si $F(\hat w) > 0$.
+    \item Par la proposition~\ref{prop:plan-fixe}~(iii),
+    $\E[\hat\sigma^2] = \sigma^2(1 - d/n)$ : l'estimateur sous-estime la
+    variance. L'estimateur $\frac{1}{n - d}\norm{X\hat w - y}^2$ est
+    sans biais pour $d < n$. Pour $d = n$, le résidu est nul :
+    $\hat\sigma^2 = 0$. Le modèle \enquote{explique} tout le bruit, ce
+    qui illustre la remarque~\ref{rem:optimisme}.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[noyau de la hessienne de softmax]\label{ex:hessienne-softmax}
+  Soit $p \in \mathring{\Delta}_K$ et $H = \operatorname{diag}(p) - pp\transp$.
+  Montrer que $\ker H = \R\mathbf{1}$ et que $H$ est de rang $K - 1$.
+  Relier ce résultat à la proposition~\ref{prop:softmax}.
+\end{exercice}
+\begin{corrige}
+  D'après la proposition~\ref{prop:grad-softmax}~(ii),
+  $v\transp H v = \mathrm{Var}(v_J)$ avec $J \sim p$. Comme $H$ est
+  symétrique positive, $Hv = 0$ équivaut à $v\transp H v = 0$ (si
+  $v\transp H v = 0$, alors $\norm{H^{1/2}v}^2 = 0$, donc $Hv = 0$).
+  Or $\mathrm{Var}(v_J) = 0$ si et seulement si $v_J$ est presque
+  sûrement constante. Comme $p_i > 0$ pour tout $i$, toutes les valeurs
+  de $J$ sont chargées, donc $v_1 = \dots = v_K$, c'est-à-dire
+  $v \in \R\mathbf{1}$. Réciproquement,
+  $H\mathbf{1} = p - p(p\transp\mathbf{1}) = p - p = 0$. Le noyau est
+  donc la droite $\R\mathbf{1}$, et $\operatorname{rg} H = K - 1$ par le
+  théorème du rang. C'est la version infinitésimale de la
+  proposition~\ref{prop:softmax}~(i) : la perte est constante le long
+  des droites $z + \R\mathbf{1}$, donc sa dérivée seconde dans la
+  direction $\mathbf{1}$ est nulle. Dans toutes les autres directions,
+  elle est strictement convexe.
+\end{corrige}
+
+\begin{exercice}[ridge et pseudo-inverse par la SVD]\label{ex:ridge-svd}
+  Soit $X = \sum_{i=1}^r s_i u_i v_i\transp$ une décomposition en
+  valeurs singulières de $X \in \R^{n \times d}$ de rang $r$ : les
+  $s_i$ sont strictement positifs, et $(u_i)$, $(v_i)$ sont des familles
+  orthonormées de $\R^n$ et de $\R^d$.
+  \begin{enumerate}
+    \item Montrer que
+    $\hat w_\lambda = \sum_{i=1}^r \dfrac{s_i}{s_i^2 + n\lambda}\, \scal{u_i}{y}\, v_i$.
+    \item En déduire que $\hat w_\lambda \to \sum_{i=1}^r \frac{1}{s_i}
+    \scal{u_i}{y}\, v_i$ quand $\lambda \to 0^+$, et que cette limite est
+    la solution de norme minimale $X^+ y$.
+    \item Comparer les composantes de $\hat w_\lambda$ et de $X^+ y$ sur
+    chaque $v_i$. Quelles directions la régularisation atténue-t-elle le
+    plus ? Pourquoi est-ce souhaitable ?
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Complétons $(v_1, \dots, v_r)$ en une base orthonormée
+    $(v_1, \dots, v_d)$ de $\R^d$. On a
+    $X\transp X = \sum_{i \leq r} s_i^2 v_i v_i\transp$, donc
+    $M = X\transp X + n\lambda I$ admet $v_i$ comme vecteur propre, de
+    valeur propre $s_i^2 + n\lambda$ pour $i \leq r$ et $n\lambda$ pour
+    $i > r$. Par ailleurs,
+    $X\transp y = \sum_{i \leq r} s_i \scal{u_i}{y}\, v_i$. Donc
+    $M^{-1}X\transp y = \sum_{i \leq r} \frac{s_i \scal{u_i}{y}}{s_i^2 + n\lambda}\, v_i$.
+    \item La limite $w^0 = \sum_{i \leq r} s_i^{-1}\scal{u_i}{y}\, v_i$
+    s'obtient terme à terme. Elle vérifie les équations normales :
+    $X\transp X w^0 = \sum_{i \leq r} s_i^2 s_i^{-1}\scal{u_i}{y}\, v_i =
+    X\transp y$. Elle appartient à $\operatorname{Vect}(v_1, \dots, v_r)
+    = \operatorname{Im} X\transp = (\ker X)^\perp$. D'après la
+    proposition~\ref{prop:norme-minimale}, c'est donc $X^+ y$. On a
+    ainsi $X^+ = \sum_{i \leq r} s_i^{-1} v_i u_i\transp$.
+    \item La composante sur $v_i$ est multipliée par
+    $\frac{s_i^2}{s_i^2 + n\lambda} \in\, ]0, 1[$. Ce facteur est proche
+    de $1$ si $s_i^2 \gg n\lambda$ et proche de $0$ si $s_i^2 \ll n\lambda$.
+    Les directions de petite valeur singulière sont celles que les
+    données déterminent mal. Dans le modèle de la
+    proposition~\ref{prop:plan-fixe}, la composante de $\hat w$ sur $v_i$
+    a pour variance $\sigma^2/s_i^2$. Ridge sacrifie donc d'abord les
+    composantes les plus bruitées. Pour le polynôme de degré~$14$ du TP,
+    la matrice de Vandermonde a des valeurs singulières minuscules, ce
+    qui explique l'explosion des moindres carrés et l'efficacité de
+    ridge.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[régression logistique régularisée]\label{ex:logistique-reg}
+  Soit $J(w) = \widehat{\Risk}_S(w) + \lambda\norm{w}^2$, où
+  $\widehat{\Risk}_S$ est le risque empirique logistique et
+  $\lambda > 0$. Montrer que $J$ admet un unique minimiseur, même si les
+  données sont séparables.
+\end{exercice}
+\begin{corrige}
+  \emph{Existence.} $J$ est continue et $J(w) \geq \lambda\norm{w}^2$,
+  car $\widehat{\Risk}_S \geq 0$. L'ensemble
+  $K = \{w : J(w) \leq J(0)\}$ est fermé (image réciproque d'un fermé
+  par une application continue) et contenu dans la boule de rayon
+  $\sqrt{J(0)/\lambda}$, donc compact. Il est non vide puisqu'il contient
+  $0$. $J$ atteint son minimum sur $K$, et ce minimum est global, car
+  $J > J(0)$ hors de $K$.
+  \emph{Unicité.} La hessienne de $J$ est
+  $\nabla^2 \widehat{\Risk}_S + 2\lambda I \succeq 2\lambda I$, définie
+  positive. $J$ est donc strictement convexe, et deux minimiseurs
+  distincts $w_1, w_2$ donneraient
+  $J\bigl(\frac{w_1 + w_2}{2}\bigr) < \min J$, ce qui est absurde.
+  La pénalité empêche $\norm{w}$ de partir à l'infini, contrairement à
+  la proposition~\ref{prop:separable}.
+\end{corrige}
+
+\begin{exercice}[un estimateur biaisé peut être meilleur]\label{ex:retrecissement}
+  Soient $Z_1, \dots, Z_n$ indépendantes, d'espérance $\theta$ et de
+  variance $\sigma^2$, et $\bar Z$ leur moyenne. Pour $a \in \R$, on
+  considère l'estimateur $\hat\theta_a = a\bar Z$.
+  \begin{enumerate}
+    \item Calculer le biais, la variance et l'erreur quadratique moyenne
+    $\E[(\hat\theta_a - \theta)^2]$ de $\hat\theta_a$.
+    \item Trouver la valeur $a^*$ qui minimise cette erreur, et comparer
+    à l'estimateur sans biais $\bar Z$.
+    \item Montrer que la régression ridge sans variable explicative
+    (on prend $x_i = 1$ pour tout $i$, donc $d = 1$) est de cette forme,
+    avec $a = 1/(1 + \lambda)$.
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Le biais vaut $\E[\hat\theta_a] - \theta = (a - 1)\theta$, la
+    variance $a^2\sigma^2/n$, et l'erreur quadratique moyenne, qui est
+    leur somme (même calcul que le théorème~\ref{thm:biais-variance}),
+    $m(a) = (1 - a)^2\theta^2 + a^2\sigma^2/n$.
+    \item On a $m'(a) = -2(1 - a)\theta^2 + 2a\sigma^2/n$, qui s'annule
+    en $a^* = \frac{\theta^2}{\theta^2 + \sigma^2/n} \in [0, 1[$. Alors
+    $m(a^*) = \frac{\theta^2\, \sigma^2/n}{\theta^2 + \sigma^2/n} <
+    \frac{\sigma^2}{n} = m(1)$. Rétrécir vers $0$ fait toujours mieux
+    que l'estimateur sans biais. Mais $a^*$ dépend de $\theta$, inconnu :
+    en pratique, on choisit le rétrécissement par validation, ou à
+    partir d'une loi a priori.
+    \item Avec $X = \mathbf{1} \in \R^{n \times 1}$, on a
+    $X\transp X = n$ et $X\transp y = \sum_i y_i$, donc
+    $\hat w_\lambda = \frac{\sum_i y_i}{n + n\lambda} = \frac{\bar y}{1 + \lambda}$.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[le bigramme est une régression logistique \etoile]\label{ex:bigramme-logistique}
+  On reprend le modèle bigramme du TP~0 sur un alphabet à $k$ symboles.
+  À partir de $n$ couples observés (caractère $a_i$, caractère suivant
+  $b_i$), on note $n_{ab}$ le nombre de couples égaux à $(a, b)$ et
+  $n_a = \sum_b n_{ab}$. On pose
+  $\hat p(b \mid a) = n_{ab}/n_a$ pour $n_a > 0$. Le modèle a une matrice
+  $W \in \R^{k \times k}$ et pose $q_W(\cdot \mid a) = \softmax(W_{a,\cdot})$,
+  où $W_{a,\cdot}$ est la ligne $a$ de $W$. On minimise
+  $\widehat{\Risk}(W) = -\frac1n \sum_i \log q_W(b_i \mid a_i)$.
+  \begin{enumerate}
+    \item Montrer que c'est une régression logistique multinomiale,
+    l'entrée étant le vecteur \enquote{one-hot} $e_a \in \R^k$.
+    \item Montrer que
+    $\widehat{\Risk}(W) = \sum_{a : n_a > 0} \frac{n_a}{n}\,
+    H\bigl(\hat p(\cdot \mid a),\, q_W(\cdot \mid a)\bigr)$.
+    \item En déduire que
+    $\inf_W \widehat{\Risk}(W) = \sum_{a} \frac{n_a}{n} H(\hat p(\cdot \mid a))$,
+    l'entropie conditionnelle empirique.
+    \item Montrer que cet infimum est atteint si et seulement si, pour
+    tout $a$ avec $n_a > 0$, \emph{tous} les couples $(a, b)$ ont été
+    observés. Est-ce le cas sur le corpus du TP ?
+    \item Interpréter les résultats de la partie~C du TP~1.
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Avec $x = e_a$, on a $W\transp e_a = W_{a,\cdot}\transp$ : les
+    logits sont la ligne $a$ de $W$. C'est la régression logistique
+    multinomiale de la section~\ref{sec:softmax-reg}, à $K = k$ classes,
+    de matrice $W\transp$, sur des entrées one-hot.
+    \item On regroupe les termes de la somme selon la valeur du couple :
+    $\sum_i \log q_W(b_i \mid a_i) = \sum_{a, b} n_{ab} \log q_W(b \mid a)
+    = \sum_{a : n_a > 0} n_a \sum_b \hat p(b \mid a) \log q_W(b \mid a)$.
+    \item Par le lemme~\ref{lem:gibbs}, chaque terme vérifie
+    $H(\hat p(\cdot \mid a), q) \geq H(\hat p(\cdot \mid a))$, d'où la
+    minoration. Pour l'atteindre à la limite, prenons
+    $W_{ab} = \log \hat p(b \mid a)$ si $n_{ab} > 0$ et $W_{ab} = -M$
+    sinon. Quand $M \to +\infty$, $q_W(\cdot \mid a) \to \hat p(\cdot \mid a)$,
+    et $H(\hat p(\cdot \mid a), q) = -\sum_{b : n_{ab} > 0}\hat p(b \mid a)
+    \log q(b)$ tend vers $H(\hat p(\cdot \mid a))$ par continuité.
+    \item L'infimum est atteint si et seulement s'il existe $W$ tel que
+    $q_W(\cdot \mid a) = \hat p(\cdot \mid a)$ pour tout $a$ avec
+    $n_a > 0$ (cas d'égalité de Gibbs, avec des poids $n_a/n > 0$).
+    Par la proposition~\ref{prop:softmax}~(ii), softmax atteint
+    $\hat p(\cdot \mid a)$ si et seulement si cette loi n'a aucune
+    coordonnée nulle, c'est-à-dire si $n_{ab} > 0$ pour tout $b$. Sur le
+    corpus du TP, seuls environ $540$ couples distincts sur
+    $43^2 = 1849$ sont observés : l'infimum n'est pas atteint, et les
+    logits des couples jamais vus doivent tendre vers $-\infty$.
+    \item L'entropie croisée d'apprentissage converge vers la valeur du
+    comptage sans lissage ($3{,}348$ bits par caractère) : c'est
+    l'infimum de la question~3. Les logits des couples non observés
+    décroissent, mais restent finis après un nombre fini d'itérations.
+    Le modèle appris attribue donc une probabilité petite mais non
+    nulle aux couples nouveaux, et son entropie croisée de test est
+    \emph{finie}. Le comptage sans lissage, qui réalise le maximum de
+    vraisemblance exact, a une entropie de test infinie dès qu'un couple
+    nouveau apparaît. Arrêter l'optimisation avant convergence agit ici
+    comme une régularisation : c'est l'\emph{arrêt précoce}.
+  \end{enumerate}
+\end{corrige}
+
+\begin{exercice}[combien d'exemples de test ?]\label{ex:combien-test}
+  On évalue un classifieur fixé sur $n$ exemples de test indépendants,
+  et l'on note $\hat a$ la proportion de bonnes réponses, qui estime
+  l'exactitude $a$.
+  \begin{enumerate}
+    \item Quel $n$ suffit, d'après l'inégalité de Hoeffding, pour que
+    $\abs{\hat a - a} < 0{,}01$ avec probabilité au moins $0{,}95$ ?
+    \item Un test de référence pour modèles de langage comporte
+    $500$ questions. Quelle précision garantit l'inégalité de Hoeffding,
+    au même niveau de confiance ? Deux modèles qui obtiennent
+    respectivement $82\,\%$ et $84\,\%$ sont-ils clairement départagés ?
+  \end{enumerate}
+\end{exercice}
+\begin{corrige}
+  \begin{enumerate}
+    \item Les variables $Z_i = \mathbf{1}[\text{réponse } i \text{ juste}]$
+    sont dans $[0, 1]$, et le théorème~\ref{thm:hoeffding} donne
+    $\P(\abs{\hat a - a} \geq t) \leq 2e^{-2nt^2}$. Il suffit que
+    $2e^{-2nt^2} \leq \delta$, soit $n \geq \frac{\log(2/\delta)}{2t^2}$.
+    Pour $t = 0{,}01$ et $\delta = 0{,}05$ :
+    $n \geq \frac{\log 40}{2 \times 10^{-4}} \approx \num{18445}$.
+    \item Pour $n = 500$ :
+    $t = \sqrt{\log(40)/(2 \times 500)} \approx 0{,}061$. La précision
+    garantie n'est que de $\pm 6$ points. Un écart de $2$ points entre
+    deux modèles ne permet pas de les départager avec ce niveau de
+    garantie. Hoeffding est un peu pessimiste ; une approximation
+    gaussienne donnerait environ $\pm 3{,}3$ points, ce qui ne suffit
+    toujours pas. Il faut s'en souvenir en lisant les tableaux de
+    comparaison de modèles.
+  \end{enumerate}
+\end{corrige}
+
+% ----------------------------------------------------------------------
+\begin{tp}{moindres carrés, sur-apprentissage, régression logistique}\label{tp:01}
+
+\paragraph{Objectifs.} Observer le sur-apprentissage et l'effet de la
+régularisation. Implémenter la régression logistique par descente de
+gradient en NumPy, puis la refaire avec PyTorch. Retrouver le bigramme
+du TP~0 comme une régression logistique apprise par gradient. Les
+scripts se trouvent dans \texttt{tp/tp01/}. On active l'environnement
+avec \texttt{source .venv/bin/activate} depuis la racine du projet.
+
+\subsection*{Partie A : régression polynomiale (NumPy)}
+Le script \texttt{regression\_numpy.py} tire $15$ points d'apprentissage
+et \num{2000} points de test selon $y = \sin(\pi u) + \varepsilon$. Il
+ajuste des polynômes de degré $0$ à $14$, puis ridge en degré $14$.
+Les deux estimateurs tiennent en quelques lignes :
+\extrait{../tp/tp01/regression_numpy.py}{estimateurs}
+Avec l'option \texttt{--figures}, le script écrit les données de la
+figure~\ref{fig:ajustements}.
+
+\paragraph{Questions.}
+\begin{enumerate}
+  \item Lancer le script. Vérifier que l'erreur d'apprentissage est
+  décroissante en fonction du degré. Pourquoi est-ce forcé ? (Les
+  classes de polynômes sont emboîtées.) Expliquer qu'elle soit nulle en
+  degré $14$, à l'aide de la proposition~\ref{prop:plan-fixe}~(iii).
+  \item Pourquoi l'erreur de test ne descend-elle jamais sous $0{,}09$ ?
+  (Proposition~\ref{prop:bayes-quadratique}.)
+  \item Le script choisit $\lambda$ sur un échantillon de
+  \emph{validation} distinct du test. Pourquoi ne pas le choisir
+  directement sur le test ?
+  \item Passer \texttt{N\_APPR} à $100$, puis à \num{1000}. Comment
+  évoluent le degré optimal et l'erreur de test minimale ? Relier
+  l'observation au terme $\sigma^2 d/n$.
+\end{enumerate}
+
+\subsection*{Partie B : régression logistique (NumPy)}
+Le script \texttt{logistique\_numpy.py} sépare deux nuages gaussiens du
+plan. La log-perte et son gradient suivent la
+proposition~\ref{prop:logistique} :
+\extrait{../tp/tp01/logistique_numpy.py}{perte}
+\noindent La fonction \texttt{np.logaddexp(0, t)} calcule
+$\log(1 + e^t)$ sans dépassement de capacité, même pour $t$ grand.
+Avant toute optimisation, on \emph{vérifie} le gradient par différences
+finies centrées : l'écart obtenu est de l'ordre de $10^{-11}$. Cette
+vérification est un réflexe à prendre avant d'entraîner un modèle dont
+on a calculé le gradient à la main. La descente de gradient elle-même
+tient en quelques lignes :
+\extrait{../tp/tp01/logistique_numpy.py}{descente}
+
+\paragraph{Questions.}
+\begin{enumerate}
+  \item L'exactitude obtenue est d'environ $87\,\%$, aussi bien en
+  apprentissage qu'en test. Pourquoi n'y a-t-il pas de sur-apprentissage
+  ici ? (Comparer $d = 3$ et $n = 400$.)
+  \item Écarter les deux nuages (par exemple, centres en $(\pm 4, 0)$)
+  pour rendre les données séparables. Afficher $\norm{w}$ au fil des
+  itérations. Que constate-t-on ? Relier à la
+  proposition~\ref{prop:separable}, puis ajouter une pénalité
+  $\lambda\norm{w}^2$ (exercice~\ref{ex:logistique-reg}).
+  \item Pourquoi des différences finies \emph{centrées},
+  $(L(w + he_j) - L(w - he_j))/(2h)$, plutôt que
+  $(L(w + he_j) - L(w))/h$ ? (Développement de Taylor à l'ordre 3.)
+\end{enumerate}
+
+\subsection*{Partie C : PyTorch, et le bigramme appris par gradient}
+Le script \texttt{logistique\_torch.py} refait d'abord la partie~B avec
+PyTorch. On ne code plus le gradient : \texttt{perte.backward()} le
+calcule par différentiation automatique (chapitre~3), et l'on vérifie
+qu'il coïncide avec la formule du cours :
+\extrait[gobble=4]{../tp/tp01/logistique_torch.py}{autograd}
+\noindent L'écart est de l'ordre de $10^{-16}$, la précision de la
+machine. La seconde partie entraîne le bigramme de caractères du TP~0
+comme une régression logistique multinomiale (exercice~\ref{ex:bigramme-logistique}).
+La ligne \texttt{W[a\_appr]} sélectionne la ligne de $W$ associée à
+chaque caractère, ce qui revient à multiplier par une entrée one-hot.
+L'optimiseur Adam sera étudié au chapitre~2.
+\extrait[gobble=4]{../tp/tp01/logistique_torch.py}{bigramme}
+
+\paragraph{Questions.}
+\begin{enumerate}
+  \item Vérifier que l'entropie croisée d'apprentissage converge vers
+  la valeur du comptage sans lissage, environ $3{,}35$ bits par
+  caractère. Expliquer à l'aide de l'exercice~\ref{ex:bigramme-logistique}.
+  \item L'entropie croisée de test du modèle appris est finie (environ
+  $3{,}66$ bits), alors que celle du comptage sans lissage est infinie.
+  Pourquoi ? Comparer avec le bigramme lissé du TP~0.
+  \item Ajouter une pénalité de type ridge, par exemple
+  \texttt{perte + 1e-4 * (W**2).sum()}. Quel est son effet sur l'entropie
+  de test ? Quel lien voyez-vous avec le lissage additif ?
+\end{enumerate}
+\end{tp}
+
+% ----------------------------------------------------------------------
+\section{Pour aller plus loin}
+
+\begin{itemize}
+  \item \cite{hastie2009}, chapitres~2 à~4 et~7 : la référence classique
+  sur les modèles linéaires, le compromis biais-variance et la
+  validation. Le livre est disponible gratuitement en ligne.
+  \item \cite{bach2024}, chapitres~2 à~4 : un traitement mathématique
+  moderne et rigoureux (moindres carrés, minimisation du risque
+  empirique, bornes de généralisation), écrit par un chercheur
+  français. C'est le prolongement naturel de ce chapitre.
+  \item \cite{shalevshwartz2014}, chapitres~2 à~4 : le cadre PAC et la
+  borne pour une classe finie, puis sa généralisation aux classes
+  infinies (dimension de Vapnik--Chervonenkis).
+  \item \cite{bishop2024}, chapitres~4 et~5 : régressions linéaire et
+  logistique du point de vue probabiliste, dans la perspective de
+  l'apprentissage profond.
+  \item L'article de Hoeffding~\cite{hoeffding1963} et celui de Belkin
+  et coauteurs sur la double descente~\cite{belkin2019}.
+\end{itemize}
+
+\affichercorriges

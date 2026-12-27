@@ -182,6 +182,7 @@
   backgroundcolor=\color{ciaCode}, frame=none, xleftmargin=1.5em, framexleftmargin=1.5em,
   breaklines=true, showstringspaces=false, columns=fullflexible, keepspaces=true,
   tabsize=4, upquote=true,
+  rangeprefix=\#\ <, rangesuffix=>, includerangemarker=false,
   literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {ë}{{\"e}}1 {à}{{\`a}}1 {â}{{\^a}}1
     {ù}{{\`u}}1 {û}{{\^u}}1 {ô}{{\^o}}1 {î}{{\^i}}1 {ï}{{\"i}}1 {ç}{{\c c}}1
     {É}{{\'E}}1 {È}{{\`E}}1 {À}{{\`A}}1 {Ç}{{\c C}}1 {œ}{{\oe}}1 {«}{{\guillemotleft}}1
@@ -189,8 +190,11 @@
     {→}{{$\to$}}1 {≈}{{$\approx$}}1 {×}{{$\times$}}1
 }
 \lstset{style=ciapython}
-% \codepython[options]{fichier} : insère un extrait d'un script de TP
+% \codepython[options]{fichier} : insère un script de TP (ou une partie, via les options)
 \newcommand{\codepython}[2][]{\lstinputlisting[#1]{#2}}
+% \extrait[options]{fichier}{nom} : insère les lignes comprises entre les
+% marqueurs « # <nom> » et « # </nom> » du script (marqueurs non affichés)
+\newcommand{\extrait}[3][]{\lstinputlisting[linerange={#3-/#3},#1]{#2}}
 
 % ---------------------------------------------------------------- Notations mathématiques
 \newcommand{\R}{\mathbb{R}}

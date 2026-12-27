@@ -1012,7 +1012,7 @@ chapitre se termine par des exercices, avec leurs corrigés regroupés
     $h(q, x) = \log_2 k + 1 > h(u, x)$. En revanche, \emph{en moyenne}
     sur des textes tirés selon une loi $P$, le meilleur modèle est $P$
     elle-même, et son entropie croisée moyenne est au plus
-    $\log_2 k$. C'est l'inégalité de Gibbs, démontrée au chapitre~4.
+    $\log_2 k$. C'est l'inégalité de Gibbs, démontrée au chapitre~1.
   \end{enumerate}
 \end{corrige}
 
@@ -1073,23 +1073,23 @@ La version \enquote{CPU} de PyTorch suffit pour tous les TP du cours.
 Le script \texttt{shannon\_numpy.py} normalise un corpus sur un
 alphabet de $k = 43$ symboles : minuscules, lettres accentuées,
 espace et ponctuation simple. Par défaut, le corpus est le texte même
-de ce polycopié. Le modèle repose sur un simple comptage. Un tableau
+de ce chapitre. Le modèle repose sur un simple comptage. Un tableau
 dense à $k^n$ cases serait impossible à stocker dès $n = 6$
 ($43^6 \approx \num{6.3e9}$ entiers, soit environ $47$~Go : c'est
 l'exercice~\ref{ex:explosion} en pratique). On ne stocke donc que les
 $n$-grammes \emph{observés}. Chacun est codé par un entier, en
 lisant ses $n$ caractères comme les chiffres d'un nombre écrit en
 base $k$ :
-\codepython[firstline=47, lastline=62]{../tp/tp00/shannon_numpy.py}
+\extrait{../tp/tp00/shannon_numpy.py}{comptage}
 La probabilité conditionnelle lissée
 $q(v \mid c) = \frac{n(c,v) + \alpha}{n(c) + k\alpha}$
 (exercice~\ref{ex:uniforme}) s'obtient en cherchant les effectifs
 $n(c,v)$ et $n(c)$ par dichotomie dans les tables triées :
-\codepython[firstline=65, lastline=79]{../tp/tp00/shannon_numpy.py}
+\extrait{../tp/tp00/shannon_numpy.py}{proba}
 La génération applique l'algorithme~0.1. L'évaluation calcule
 l'entropie croisée, sur la portion d'apprentissage et sur les
 $10\,\%$ du corpus qui n'ont pas servi au comptage :
-\codepython[firstline=96, lastline=101]{../tp/tp00/shannon_numpy.py}
+\extrait{../tp/tp00/shannon_numpy.py}{entropie}
 
 \paragraph{Questions.}
 \begin{enumerate}
@@ -1099,7 +1099,7 @@ $10\,\%$ du corpus qui n'ont pas servi au comptage :
   Shannon~\cite{shannon1948}.
   \item Comparer l'entropie croisée d'apprentissage et l'entropie
   croisée de test. Sur le corpus par défaut, d'environ
-  \num{30000} caractères, la seconde atteint un minimum vers $n = 4$
+  \num{36000} caractères, la seconde atteint un minimum vers $n = 4$
   (environ $3$ bits par caractère), puis \emph{remonte}, alors que la
   première reste basse. Expliquer ce phénomène à l'aide de la
   question~3 de l'exercice~\ref{ex:explosion}, et du nombre de
